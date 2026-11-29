@@ -5,6 +5,7 @@ import json
 import os
 import signal
 import sys
+import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -496,6 +497,18 @@ def create_server(
     )
     server.add_extension(TasksExtension())
 
+    from .mcp_events import (
+        BatchEvents,
+        BatchFinished,
+        BatchItemFinished,
+        BatchStarted,
+        error_code,
+    )
+
+    batch_events = BatchEvents()
+    if batch_events.extension is not None:
+        server.add_extension(batch_events.extension)
+
     async def invoke(request, on_progress: ProgressCallback | None = None):
         try:
             validate_request(request)
@@ -770,6 +783,12 @@ def create_server(
             if not answer:
                 raise confirmation_required(len(urls))
 
+        batch_id = uuid.uuid4().hex
+        await batch_events.emit(
+            BatchStarted(batch_id=batch_id, total=len(urls)),
+            event_id=f"{batch_id}:started",
+        )
+
         async def one(index: int, url: str) -> tuple[int, BatchItemResult]:
             try:
                 result = cast(
@@ -795,6 +814,15 @@ def create_server(
         for done, task in enumerate(asyncio.as_completed(tasks), 1):
             index, item = await task
             items[index] = item
+            await batch_events.emit(
+                BatchItemFinished(
+                    batch_id=batch_id,
+                    url=item["url"],
+                    ok=item["ok"],
+                    error_code=error_code(item["error"]),
+                ),
+                event_id=f"{batch_id}:{index}",
+            )
             await ctx.report_progress(
                 progress=done,
                 total=len(urls),
@@ -807,6 +835,14 @@ def create_server(
             "failed": sum(1 for item in settled if not item["ok"]),
         }
         validate_service_result("get_transcript_batch", payload)
+        await batch_events.emit(
+            BatchFinished(
+                batch_id=batch_id,
+                succeeded=payload["succeeded"],
+                failed=payload["failed"],
+            ),
+            event_id=f"{batch_id}:finished",
+        )
         if len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) > RESULT_LIMIT:
             raise SafeToolError(
                 ErrorInfo(

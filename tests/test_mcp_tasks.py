@@ -44,6 +44,7 @@ def test_transcript_runs_as_a_background_task():
             assert done.status == "completed"
             result = await task.result()
             assert not result.is_error
+            assert result.structured_content is not None
             assert result.structured_content["document"] == "hello"
         assert len(runner.calls) == 1
 
@@ -62,6 +63,7 @@ def test_batch_runs_as_a_background_task():
             assert done.status == "completed"
             result = await task.result()
             assert not result.is_error
+            assert result.structured_content is not None
             assert result.structured_content["succeeded"] == 1
 
     asyncio.run(check())
