@@ -69,6 +69,7 @@ def test_tools_schemas_and_success(description):
                 "get_transcript_segment",
                 "search_transcript",
                 "get_transcript_page",
+                "get_transcript_batch",
             ]
             assert set(tools[0].input_schema["properties"]) == {
                 "url",

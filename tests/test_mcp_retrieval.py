@@ -618,6 +618,7 @@ def test_sdk_multi_operation_snapshot_acceptance(monkeypatch, tmp_path):
                 "get_transcript_segment",
                 "search_transcript",
                 "get_transcript_page",
+                "get_transcript_batch",
             ]
             assert set(tools[0].input_schema["properties"]) == {
                 "url",

@@ -218,6 +218,12 @@ def test_all_five_public_schemas_and_retrieval_are_model_free(
                     "max_chars",
                     "language",
                 },
+                "get_transcript_batch": {
+                    "urls",
+                    "mode",
+                    "confirm",
+                    "language",
+                },
             }
             for name, arguments in (
                 ("get_transcript", {}),

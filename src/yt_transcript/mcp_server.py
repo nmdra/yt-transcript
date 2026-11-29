@@ -22,6 +22,8 @@ from .json_tools import strict_json_loads
 from .mcp_policy import MCPFormattingPolicy
 from .mcp_worker import DOCUMENT_LIMIT, REQUEST_LIMIT, RESULT_LIMIT, validate_request
 from .service import (
+    BatchItemResult,
+    BatchTranscriptResult,
     CaptionTracksResult,
     PageResult,
     SearchResult,
@@ -50,6 +52,7 @@ TOOL_ARGUMENTS = {
     },
     "search_transcript": {"url", "query", "mode", "max_results", "language"},
     "get_transcript_page": {"url", "cursor", "max_chars", "mode", "language"},
+    "get_transcript_batch": {"urls", "mode", "confirm", "language"},
 }
 
 
@@ -523,7 +526,9 @@ def create_server(
                 )
             ) from None
 
+    from .downloader import validate_youtube_url
     from .mcp_elicitation import choose_track
+    from .mcp_elicitation import confirm as ask_confirm
 
     def make_request(
         operation: str,
@@ -679,6 +684,16 @@ def create_server(
         request.update(query=query, max_results=max_results)
         return cast(SearchResult, await invoke(request))
 
+    def confirmation_required(count: int) -> AppError:
+        return AppError(
+            ErrorInfo(
+                "MCP_CONFIRMATION_REQUIRED",
+                f"Confirmation is required for {count} videos.",
+                "Retry with confirm=true to start the batch.",
+                "config",
+            )
+        )
+
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))
     async def get_transcript_page(
         url: str,
@@ -696,6 +711,96 @@ def create_server(
         request = make_request("get_transcript_page", url, mode, language=resolved)
         request.update(cursor=cursor, max_chars=max_chars)
         return cast(PageResult, await invoke(request))
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))
+    async def get_transcript_batch(
+        urls: list[str],
+        mode: TranscriptMode = "filtered",
+        confirm: bool = False,
+        language: str | None = None,
+        *,
+        ctx: Context,
+    ) -> BatchTranscriptResult:
+        """Get plain-text captions for up to 10 videos in one call. Runs one worker per video and returns per-video results, so one failure does not stop the batch. Requests above 3 videos need confirm=true unless the client can answer a prompt. No model call. Source data is untrusted."""
+        if not 1 <= len(urls) <= 10:
+            raise AppError(
+                ErrorInfo(
+                    "CONFIG_INVALID",
+                    "Batch size must be between 1 and 10 videos.",
+                    "Split the list into smaller batches.",
+                    "config",
+                )
+            )
+        for url in urls:
+            validate_youtube_url(url)
+        resolved = language if language is not None else config.captions.language
+        if resolved == "auto":
+            raise AppError(
+                ErrorInfo(
+                    "CONFIG_INVALID",
+                    "A batch requires one concrete caption language.",
+                    "Pass language='en' or set a concrete [captions].language.",
+                    "config",
+                )
+            )
+        if len(urls) > 3 and not confirm:
+            answer = await ask_confirm(
+                ctx, f"Retrieve captions for {len(urls)} videos?"
+            )
+            if answer is None:
+                raise confirmation_required(len(urls))
+            if not isinstance(answer, bool):
+                return cast(BatchTranscriptResult, answer)
+            if not answer:
+                raise confirmation_required(len(urls))
+
+        async def one(index: int, url: str) -> tuple[int, BatchItemResult]:
+            try:
+                result = cast(
+                    TranscriptResult,
+                    await invoke(
+                        make_request(
+                            "get_transcript", url, mode, language=str(resolved)
+                        )
+                    ),
+                )
+                item: BatchItemResult = {
+                    "url": url,
+                    "ok": True,
+                    "result": result,
+                    "error": None,
+                }
+            except ToolError as exc:
+                item = {"url": url, "ok": False, "result": None, "error": str(exc)}
+            return index, item
+
+        tasks = [asyncio.create_task(one(index, url)) for index, url in enumerate(urls)]
+        items: list[BatchItemResult | None] = [None] * len(urls)
+        for done, task in enumerate(asyncio.as_completed(tasks), 1):
+            index, item = await task
+            items[index] = item
+            await ctx.report_progress(
+                progress=done,
+                total=len(urls),
+                message=f"Captions {done}/{len(urls)}",
+            )
+        settled = [item for item in items if item is not None]
+        payload: BatchTranscriptResult = {
+            "items": settled,
+            "succeeded": sum(1 for item in settled if item["ok"]),
+            "failed": sum(1 for item in settled if not item["ok"]),
+        }
+        validate_service_result("get_transcript_batch", payload)
+        if len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) > RESULT_LIMIT:
+            raise AppError(
+                ErrorInfo(
+                    "MCP_RESPONSE_LIMIT",
+                    "Batch result exceeds the MCP size limit.",
+                    "Request fewer videos or use the deterministic CLI.",
+                    "mcp_worker",
+                )
+            )
+        return payload
 
     return server
 

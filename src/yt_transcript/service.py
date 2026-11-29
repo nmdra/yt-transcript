@@ -108,6 +108,19 @@ class CaptionTracksResult(TypedDict):
     tracks: list[CaptionTrackResult]
 
 
+class BatchItemResult(TypedDict):
+    url: str
+    ok: bool
+    result: TranscriptResult | None
+    error: str | None
+
+
+class BatchTranscriptResult(TypedDict):
+    items: list[BatchItemResult]
+    succeeded: int
+    failed: int
+
+
 class SegmentCueResult(TypedDict):
     start_seconds: int | float
     end_seconds: int | float
@@ -158,6 +171,7 @@ def validate_service_result(operation: str, value: object) -> None:
         "search_transcript": SearchResult,
         "get_transcript_page": PageResult,
         "list_caption_tracks": CaptionTracksResult,
+        "get_transcript_batch": BatchTranscriptResult,
     }.get(operation)
     if expected is None:
         raise TranscriptError(
