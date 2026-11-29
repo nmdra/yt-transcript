@@ -16,12 +16,20 @@ CONFIRM_KEY = "confirm"
 
 
 def _modern(ctx: Context) -> bool:
-    version = getattr(ctx.request_context, "protocol_version", None)
+    context = ctx.request_context
+    if context is None:
+        # A background task has no session; use the multi-round guard instead.
+        return True
+    version = getattr(context, "protocol_version", None)
     return isinstance(version, str) and version >= MODERN_PROTOCOL
 
 
 def _supports_elicitation(ctx: Context) -> bool:
-    session = ctx.session
+    try:
+        session = ctx.session
+    except RuntimeError:
+        # A background task cannot inspect the session; the guard still works.
+        return True
     if session is None:
         return True
     capabilities = getattr(session, "client_capabilities", None)

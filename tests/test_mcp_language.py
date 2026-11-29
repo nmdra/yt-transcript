@@ -128,7 +128,9 @@ def test_auto_asks_on_handshake_connection():
 def test_auto_without_elicitation_returns_the_track_list():
     async def check():
         runner = Runner()
-        async with Client(create_server(auto_config(), runner=runner)) as client:
+        async with Client(
+            create_server(auto_config(), runner=runner), mode="legacy"
+        ) as client:
             result = await client.call_tool("get_transcript", {"url": URL})
             assert result.is_error
             text = text_content(result)

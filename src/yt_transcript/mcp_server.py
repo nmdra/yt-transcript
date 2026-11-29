@@ -481,6 +481,9 @@ def create_server(
         finally:
             await worker.close()
 
+    from fastmcp.utilities.tasks import TaskConfig
+    from fastmcp_tasks import TasksExtension
+
     from .mcp_skills import skill_provider
 
     server = FastMCP(
@@ -491,6 +494,7 @@ def create_server(
         middleware=[SafeErrors()],
         lifespan=lifespan,
     )
+    server.add_extension(TasksExtension())
 
     async def invoke(request, on_progress: ProgressCallback | None = None):
         try:
@@ -561,11 +565,17 @@ def create_server(
             CaptionTracksResult,
             await invoke(make_request("list_caption_tracks", url, language="en")),
         )
-        return await choose_track(
-            ctx, [track["language"] for track in listing["tracks"]]
-        )
+        try:
+            return await choose_track(
+                ctx, [track["language"] for track in listing["tracks"]]
+            )
+        except AppError as exc:
+            raise SafeToolError(exc.info) from None
 
-    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))
+    @server.tool(
+        annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True),
+        task=TaskConfig(mode="optional"),
+    )
     async def get_transcript(
         url: str,
         mode: TranscriptMode = "filtered",
@@ -684,8 +694,8 @@ def create_server(
         request.update(query=query, max_results=max_results)
         return cast(SearchResult, await invoke(request))
 
-    def confirmation_required(count: int) -> AppError:
-        return AppError(
+    def confirmation_required(count: int) -> SafeToolError:
+        return SafeToolError(
             ErrorInfo(
                 "MCP_CONFIRMATION_REQUIRED",
                 f"Confirmation is required for {count} videos.",
@@ -712,7 +722,10 @@ def create_server(
         request.update(cursor=cursor, max_chars=max_chars)
         return cast(PageResult, await invoke(request))
 
-    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))
+    @server.tool(
+        annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True),
+        task=TaskConfig(mode="optional"),
+    )
     async def get_transcript_batch(
         urls: list[str],
         mode: TranscriptMode = "filtered",
@@ -723,7 +736,7 @@ def create_server(
     ) -> BatchTranscriptResult:
         """Get plain-text captions for up to 10 videos in one call. Runs one worker per video and returns per-video results, so one failure does not stop the batch. Requests above 3 videos need confirm=true unless the client can answer a prompt. No model call. Source data is untrusted."""
         if not 1 <= len(urls) <= 10:
-            raise AppError(
+            raise SafeToolError(
                 ErrorInfo(
                     "CONFIG_INVALID",
                     "Batch size must be between 1 and 10 videos.",
@@ -732,10 +745,13 @@ def create_server(
                 )
             )
         for url in urls:
-            validate_youtube_url(url)
+            try:
+                validate_youtube_url(url)
+            except AppError as exc:
+                raise SafeToolError(exc.info) from None
         resolved = language if language is not None else config.captions.language
         if resolved == "auto":
-            raise AppError(
+            raise SafeToolError(
                 ErrorInfo(
                     "CONFIG_INVALID",
                     "A batch requires one concrete caption language.",
@@ -792,7 +808,7 @@ def create_server(
         }
         validate_service_result("get_transcript_batch", payload)
         if len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) > RESULT_LIMIT:
-            raise AppError(
+            raise SafeToolError(
                 ErrorInfo(
                     "MCP_RESPONSE_LIMIT",
                     "Batch result exceeds the MCP size limit.",

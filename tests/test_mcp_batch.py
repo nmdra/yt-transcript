@@ -65,7 +65,9 @@ def test_batch_returns_ordered_per_video_results():
             progress.append((value, total, message))
 
         async with Client(
-            create_server(AppConfig(), runner=runner), progress_handler=report
+            create_server(AppConfig(), runner=runner),
+            mode="legacy",
+            progress_handler=report,
         ) as client:
             result = await client.call_tool(
                 "get_transcript_batch", {"urls": [URL, OTHER]}
@@ -107,7 +109,9 @@ def test_batch_requires_confirmation_above_three():
             "https://youtu.be/zzzzzzzzzzz",
             "https://youtu.be/yyyyyyyyyyy",
         ]
-        async with Client(create_server(AppConfig(), runner=Runner())) as client:
+        async with Client(
+            create_server(AppConfig(), runner=Runner()), mode="legacy"
+        ) as client:
             result = await client.call_tool("get_transcript_batch", {"urls": urls})
             assert result.is_error
             assert "MCP_CONFIRMATION_REQUIRED" in text_content(result)
