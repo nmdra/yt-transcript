@@ -12,8 +12,10 @@ The tool uses only captions. It does not download audio or video. It does not re
 - **Optional Markdown editing:** standard transcripts, focused cleanup, or whole-video summaries
 - **Chapter and timestamp context:** supplied chapters or timestamp blocks with original video times
 - **SponsorBlock filtering:** enabled by default for MCP, opt-in for CLI, with full-caption fallback
-- **Agent retrieval:** video metadata, time-range excerpts, transcript search, and stable pagination
-- **Language selection:** `--language` or `[captions].language`; native tracks rank first, and the tool reports every translation it uses
+- **Agent retrieval:** video metadata, caption track listing, time-range excerpts, transcript search, and stable pagination
+- **Skills over MCP:** four transcript playbooks for summaries, chapters, lecture notes, and Obsidian notes
+- **Background work:** task-capable transcripts and bounded multi-video batches with per-video results
+- **Language selection:** `--language` or `[captions].language`; native tracks rank first, and the tool reports every translation it uses. MCP `auto` asks the client to choose from the reported tracks
 - **Machine-readable output:** `--json` for doctor, preview, transcript, and error output
 - **Local source cache:** the CLI and MCP share private caption snapshots; snapshots expire after 24 hours by default
 - **Provider choice:** Pi by default, or direct OpenRouter and DeepSeek APIs

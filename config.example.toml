@@ -112,6 +112,8 @@ max_output_tokens = 16384
 # The tool never translates locally.
 # CLI --language overrides this setting. MCP uses this server-selected value.
 [captions]
+# One concrete tag for the CLI and MCP. The MCP server also accepts "auto" to
+# choose from available tracks; the CLI rejects it.
 language = "en"
 
 # Source caption cache for the CLI and MCP.

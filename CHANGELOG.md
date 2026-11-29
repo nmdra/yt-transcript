@@ -7,6 +7,20 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- Add Skills over MCP with the yt guide, chaptered summary, timestamped lecture notes, and Obsidian note skills
+- Add task-capable `get_transcript` and `get_transcript_batch` calls with progress reporting
+- Add `list_caption_tracks` and per-tool `language`, including MCP `auto` with dual-era elicitation and a deterministic fallback
+- Add `get_transcript_batch` for 1-10 videos with bounded concurrency, per-video errors, and confirmation above three videos
+- Emit `batch.started`, `batch.item_finished`, and `batch.finished` events
+
+### Changed
+
+- Run the MCP server on FastMCP 4.2 instead of the raw `mcp` server builder
+- Allow `[captions].language = "auto"` in the MCP server; the CLI rejects it
+- Replace the single global worker lock with a bounded per-call worker pool
+
 ## [1.3.0] - 2026-11-08
 
 ### Added
