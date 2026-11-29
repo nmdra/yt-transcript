@@ -21,10 +21,10 @@ classifiers = [
 dependencies = ["yt-dlp[default]>=2026.10.26", "PyYAML>=6.0.3"]
 
 [project.optional-dependencies]
-mcp = ["mcp>=2.3.0"]
+mcp = ["fastmcp[tasks,events]>=4.2.6"]
 
 [dependency-groups]
-dev = ["pytest>=9.2.0", "ruff>=0.17.3"]
+dev = ["mcp>=2.3.0", "pytest>=9.2.0", "ruff>=0.17.3"]
 
 [project.scripts]
 yt-transcript = "yt_transcript.cli:main"
