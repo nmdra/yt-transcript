@@ -4,7 +4,7 @@ import asyncio
 from dataclasses import asdict
 
 import pytest
-from mcp import Client
+from mcp_client import Client
 
 from yt_transcript import deepseek_backend as backend
 from yt_transcript import formatter, service
@@ -190,20 +190,40 @@ def test_all_five_public_schemas_and_retrieval_are_model_free(
     async def check():
         runner = Runner()
         async with Client(create_server(config, runner=runner)) as client:
-            tools = (await client.list_tools()).tools
+            tools = await client.list_tools()
             assert {
                 tool.name: set(tool.input_schema["properties"]) for tool in tools
             } == {
-                "get_transcript": {"url", "mode", "output_format"},
-                "get_video_info": {"url"},
+                "get_transcript": {"url", "mode", "output_format", "language"},
+                "get_video_info": {"url", "language"},
+                "list_caption_tracks": {"url"},
                 "get_transcript_segment": {
                     "url",
                     "start_seconds",
                     "end_seconds",
                     "mode",
+                    "language",
                 },
-                "search_transcript": {"url", "query", "mode", "max_results"},
-                "get_transcript_page": {"url", "cursor", "mode", "max_chars"},
+                "search_transcript": {
+                    "url",
+                    "query",
+                    "mode",
+                    "max_results",
+                    "language",
+                },
+                "get_transcript_page": {
+                    "url",
+                    "cursor",
+                    "mode",
+                    "max_chars",
+                    "language",
+                },
+                "get_transcript_batch": {
+                    "urls",
+                    "mode",
+                    "confirm",
+                    "language",
+                },
             }
             for name, arguments in (
                 ("get_transcript", {}),

@@ -32,7 +32,14 @@ from .chapters import (
 )
 from .cleaner import Cue, clean_vtt_timed
 from .config import DeepSeekConfig, OpenRouterConfig
-from .downloader import download_caption_vtt, validate_youtube_url
+from .downloader import (
+    download_caption_vtt,
+    uses_translated_track,
+    validate_youtube_url,
+)
+from .downloader import (
+    list_caption_tracks as downloader_list_caption_tracks,
+)
 from .errors import ErrorInfo, TranscriptError
 from .json_tools import strict_json_loads
 from .mcp_policy import MCPFormattingPolicy, validate_formatting_policy
@@ -90,6 +97,30 @@ class VideoInfoResult(TypedDict):
     metadata: MetadataResult
 
 
+class CaptionTrackResult(TypedDict):
+    language: str
+    automatic: bool
+    translated: bool | None
+
+
+class CaptionTracksResult(TypedDict):
+    video_id: str
+    tracks: list[CaptionTrackResult]
+
+
+class BatchItemResult(TypedDict):
+    url: str
+    ok: bool
+    result: TranscriptResult | None
+    error: str | None
+
+
+class BatchTranscriptResult(TypedDict):
+    items: list[BatchItemResult]
+    succeeded: int
+    failed: int
+
+
 class SegmentCueResult(TypedDict):
     start_seconds: int | float
     end_seconds: int | float
@@ -139,6 +170,8 @@ def validate_service_result(operation: str, value: object) -> None:
         "get_transcript_segment": SegmentResult,
         "search_transcript": SearchResult,
         "get_transcript_page": PageResult,
+        "list_caption_tracks": CaptionTracksResult,
+        "get_transcript_batch": BatchTranscriptResult,
     }.get(operation)
     if expected is None:
         raise TranscriptError(
@@ -602,6 +635,24 @@ def _checked_result(operation: str, result: Any) -> Any:
     if "document" in result and len(result["document"].encode("utf-8")) > 256 * 1024:
         raise _retrieval_error("MCP_RESPONSE_LIMIT")
     return result
+
+
+def list_caption_tracks(url: str) -> CaptionTracksResult:
+    listing = downloader_list_caption_tracks(url)
+    return _checked_result(
+        "list_caption_tracks",
+        {
+            "video_id": listing.video_id,
+            "tracks": [
+                {
+                    "language": track.language,
+                    "automatic": track.automatic,
+                    "translated": uses_translated_track(track.formats),
+                }
+                for track in listing.tracks
+            ],
+        },
+    )
 
 
 def get_video_info(

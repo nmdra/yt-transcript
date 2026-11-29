@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 import yaml
-from mcp import Client
 from mcp.types import TextContent
+from mcp_client import Client
 
 from yt_transcript import formatter, service
 from yt_transcript.chapters import Chapter, build_chapter_sections
@@ -465,11 +465,12 @@ def test_mcp_server_summary_policy_and_compatibility_round_trip(tmp_path, monkey
             sponsorblock=SponsorBlockConfig(enabled=False),
         )
         async with Client(create_server(config, runner=Runner())) as client:
-            tool = (await client.list_tools()).tools[0]
+            tool = (await client.list_tools())[0]
             assert set(tool.input_schema["properties"]) == {
                 "url",
                 "mode",
                 "output_format",
+                "language",
             }
             for mode in ("filtered", "full"):
                 result = await client.call_tool(

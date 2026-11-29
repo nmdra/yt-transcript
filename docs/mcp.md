@@ -3,7 +3,61 @@
 [README](../README.md) · [Installation](installation.md) · [Transcript behavior](behavior.md)
 
 Install the `mcp` extra before you start the stdio server.
-The server uses the official `mcp` 2.3.0 SDK, not the third-party `fastmcp` package.
+The extra installs FastMCP 4.2 with the tasks and events extensions.
+FastMCP uses the official `mcp` 2.3.0 wire SDK.
+The server speaks stdio only and keeps every transcript operation in a separate worker process.
+
+## Tools
+
+| Tool | Model call | Purpose |
+|---|---|---|
+| `get_transcript` | Only for `output_format="markdown"` | Full transcript with chapter or timestamp context |
+| `get_video_info` | No | Metadata and caption provenance |
+| `list_caption_tracks` | No | Every caption track with language, source, and translation status |
+| `get_transcript_segment` | No | Cues intersecting a range of at most 15 minutes |
+| `search_transcript` | No | Literal phrase search with timestamps |
+| `get_transcript_page` | No | Bounded pages from a stable snapshot |
+| `get_transcript_batch` | No | Plain-text captions for 1-10 videos in one call |
+
+Every retrieval tool accepts an optional `language` tag.
+Set `language = "auto"` in `[captions].language` to choose from the tracks the server reports.
+The CLI rejects `auto` because it has no prompt channel.
+
+## Skills
+
+The server publishes four Agent Skills over MCP:
+
+- `youtube-video-notes`: summary, explanation, and retrieval procedure
+- `chaptered-summary`: one section per supplied chapter
+- `timestamped-lecture-notes`: study notes with timestamp links
+- `obsidian-video-note`: Obsidian Flavored Markdown note structure
+
+A client must enable the Skills extension to list them; plain MCP clients still see the tool set.
+Skill files are package data, so they are available in a wheel install.
+
+## Tasks and progress
+
+`get_transcript` and `get_transcript_batch` are task-capable with optional mode.
+A client that opts into the tasks extension can start the call, poll it, and collect the result.
+Clients that do not opt in run the same tools synchronously.
+Markdown progress and batch item progress use MCP progress reporting when the client supplies a progress token.
+Inside a background task, progress is recorded on the task instead.
+
+## Elicitation
+
+With `language = "auto"`, the server asks the client to choose a caption track when a video has more than one.
+The server uses `ctx.elicit()` on handshake-era connections and the multi-round guard on 2026-07-28 connections.
+If the client cannot answer, the tool returns `CAPTION_TRACK_REQUIRED` with the ranked language tags, so the caller can retry with a concrete `language`.
+
+`get_transcript_batch` asks for confirmation above three videos, unless the caller passes `confirm=true`.
+If the client cannot answer, the call returns `MCP_CONFIRMATION_REQUIRED`.
+
+## Events
+
+The events extension is experimental and versioned with FastMCP.
+The server emits `batch.started`, `batch.item_finished`, and `batch.finished`.
+Each event carries a stable batch identifier, and subscriptions can filter by it.
+If the events package is missing, the server starts and skips emission.
 
 ## Configure Pi
 
@@ -73,7 +127,7 @@ Explicit Markdown requests use OpenRouter without Pi.
 Plain text remains available without a key or model.
 Pi as an MCP client is separate from the server's formatting backend.
 All three backends still require POSIX for supervised MCP Markdown.
-Deadlines, one-active-worker behavior, result sizes, metadata, and safe errors remain unchanged.
+Deadlines, bounded concurrent workers, result sizes, metadata, and safe errors remain unchanged.
 See [CLI provider limits](cli.md#providers) for routing, privacy, and output-token limits.
 
 When you update from dev7, rename `[pi]` to `[formatting]`.

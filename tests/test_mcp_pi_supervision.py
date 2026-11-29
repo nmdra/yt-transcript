@@ -129,7 +129,7 @@ def test_multichunk_stdio_longer_deadline_and_no_retry(tmp_path, mutation):
                 assert not document.startswith("---")
                 assert len(document) == result.structured_content["character_count"]
             # Failure does not stop the server or launch another Pi process.
-            assert len((await client.list_tools()).tools) == 5
+            assert len((await client.list_tools()).tools) == 7
         assert marker.exists()
 
     asyncio.run(check())

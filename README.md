@@ -12,8 +12,10 @@ The tool uses only captions. It does not download audio or video. It does not re
 - **Optional Markdown editing:** standard transcripts, focused cleanup, or whole-video summaries
 - **Chapter and timestamp context:** supplied chapters or timestamp blocks with original video times
 - **SponsorBlock filtering:** enabled by default for MCP, opt-in for CLI, with full-caption fallback
-- **Agent retrieval:** video metadata, time-range excerpts, transcript search, and stable pagination
-- **Language selection:** `--language` or `[captions].language`; native tracks rank first, and the tool reports every translation it uses
+- **Agent retrieval:** video metadata, caption track listing, time-range excerpts, transcript search, and stable pagination
+- **Skills over MCP:** four transcript playbooks for summaries, chapters, lecture notes, and Obsidian notes
+- **Background work:** task-capable transcripts and bounded multi-video batches with per-video results
+- **Language selection:** `--language` or `[captions].language`; native tracks rank first, and the tool reports every translation it uses. MCP `auto` asks the client to choose from the reported tracks
 - **Machine-readable output:** `--json` for doctor, preview, transcript, and error output
 - **Local source cache:** the CLI and MCP share private caption snapshots; snapshots expire after 24 hours by default
 - **Provider choice:** Pi by default, or direct OpenRouter and DeepSeek APIs
@@ -23,14 +25,14 @@ The tool uses only captions. It does not download audio or video. It does not re
 
 Requirements: [uv](https://docs.astral.sh/uv/getting-started/installation/), Python **3.14.7 or newer**, and [Deno](https://docs.deno.com/runtime/getting_started/installation/) **2.3.0+**.
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) retrieves captions and video metadata and is installed automatically as a dependency.
-The minimum supported version is **2026.10.26**, also pinned in the v1.2.2 release lockfile.
+The minimum supported version is **2026.10.26**, also pinned in the v1.4.0 release lockfile.
 Markdown also requires a configured model backend. Raw output and MCP plain text do not require one.
 
-Install the pinned **v1.2.2** release with MCP support:
+Install the pinned **v1.4.0** release with MCP support:
 
 ```sh
 uv tool install --python 3.14.7 \
-  'yt-transcript[mcp] @ git+https://github.com/nmdra/yt-transcript.git@v1.2.2'
+  'yt-transcript[mcp] @ git+https://github.com/nmdra/yt-transcript.git@v1.4.0'
 
 yt-transcript --version
 yt-transcript --doctor

@@ -128,7 +128,7 @@ The wrapper does not create configuration files.
 | `formatting.timeout_seconds` | Integer 1 through 3,600, per model call |
 | `formatting.max_chunks` | Integer 1 through 1,000, or omit for unlimited; includes summary synthesis |
 | `formatting.editorial_mode` | `standard` (default), `focused`, or `summarized` |
-| `captions.language` | One BCP-47-shaped tag of 2 through 63 characters, with letters and digits separated by hyphens; default `en` |
+| `captions.language` | One BCP-47-shaped tag of 2 through 63 characters, with letters and digits separated by hyphens; default `en`; `auto` is accepted by the MCP server only |
 | `cache.path` | Omit the key or set an empty value to keep the current cache location. For a different location, set an absolute SQLite filename. The `~` character expands to the home directory. |
 | `mcp.markdown_timeout_seconds` | Integer 300 through 3,600; total MCP Markdown deadline, default 300; ignored by CLI |
 | `sponsorblock.enabled` | Optional boolean; unset means CLI off, MCP filtered on |
@@ -143,7 +143,7 @@ Larger source chunks need enough model context, output capacity, and time for th
 The 200,000-character maximum does not increase token allowances, byte limits, or deadlines.
 `--no-config` still uses the 12,000-character built-in default.
 
-`--language` selects one caption language for one run.
+`--language` selects one caption language for one run. The CLI rejects `auto`; use the MCP server to choose a track interactively.
 `captions.language` sets the default for the CLI and for MCP.
 The wrapper always prefers a native track.
 If only a YouTube-provided translated track exists, the wrapper uses that track.

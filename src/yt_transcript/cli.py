@@ -517,6 +517,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     ) from None
                 raise
             return 0
+        if config.captions.language == "auto":
+            raise AppError(
+                ErrorInfo(
+                    "CONFIG_INVALID",
+                    "language = 'auto' is only supported by the MCP server.",
+                    "Set a concrete [captions].language for CLI runs, such as 'en'.",
+                    "config",
+                )
+            )
         progress.set_provider(config.provider)
         _transcribe(args, config, progress)
         return 0

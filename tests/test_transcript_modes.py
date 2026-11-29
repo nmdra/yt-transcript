@@ -5,7 +5,7 @@ from dataclasses import asdict, replace
 
 import pytest
 import yaml
-from mcp import Client
+from mcp_client import Client
 
 from yt_transcript import formatter, service
 from yt_transcript.chapters import Chapter
@@ -231,7 +231,7 @@ def test_sdk_two_mode_schema_and_omitted_equivalence():
     async def check():
         runner = Runner()
         async with Client(create_server(AppConfig(), runner=runner)) as client:
-            tools = (await client.list_tools()).tools
+            tools = await client.list_tools()
             schema = tools[0].input_schema
             assert schema["required"] == ["url"]
             assert set(schema["properties"]["mode"]["enum"]) == {"filtered", "full"}

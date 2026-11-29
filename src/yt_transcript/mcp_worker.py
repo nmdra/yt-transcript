@@ -24,7 +24,7 @@ def validate_request(request: object) -> dict:
     if operation == "get_transcript":
         if "output_format" in request or "formatting" in request:
             fields |= {"output_format", "formatting"}
-    elif operation == "get_video_info":
+    elif operation == "get_video_info" or operation == "list_caption_tracks":
         if request.get("mode") != "filtered":
             raise ValueError
     elif operation == "get_transcript_segment":
@@ -108,6 +108,8 @@ def dispatch(request: dict) -> Mapping[str, Any]:
         )
     if operation == "get_video_info":
         return service.get_video_info(request["url"], **options)
+    if operation == "list_caption_tracks":
+        return service.list_caption_tracks(request["url"])
     if operation == "get_transcript_segment":
         return service.get_transcript_segment(
             request["url"],

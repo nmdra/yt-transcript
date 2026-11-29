@@ -7,8 +7,8 @@ import sys
 from dataclasses import asdict
 
 import pytest
-from mcp import Client
 from mcp.types import TextContent
+from mcp_client import Client
 
 from yt_transcript import formatter, service
 from yt_transcript import openrouter_backend as backend
@@ -75,11 +75,12 @@ def test_mcp_provider_is_server_owned(monkeypatch, mode, editorial):
 
     async def check():
         async with Client(create_server(config, runner=Runner())) as client:
-            tool = (await client.list_tools()).tools[0]
+            tool = (await client.list_tools())[0]
             assert set(tool.input_schema["properties"]) == {
                 "url",
                 "mode",
                 "output_format",
+                "language",
             }
             result = await client.call_tool(
                 "get_transcript",

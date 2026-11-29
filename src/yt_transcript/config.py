@@ -127,10 +127,17 @@ def validate_language_tag(value: object) -> str:
     return value
 
 
+def validate_caption_selection(value: object) -> str:
+    """Accept the auto sentinel or one concrete caption language tag."""
+    if value == "auto":
+        return "auto"
+    return validate_language_tag(value)
+
+
 def validate_captions_config(value: object) -> CaptionsConfig:
     if not isinstance(value, dict) or set(value) - {"language"}:
         raise invalid("captions")
-    return CaptionsConfig(validate_language_tag(value.get("language", "en")))
+    return CaptionsConfig(validate_caption_selection(value.get("language", "en")))
 
 
 def validate_cache_policy(value: object) -> CacheConfig:
@@ -361,7 +368,7 @@ def resolve_config(
     ):
         raise invalid("max_chunks")
     if language is not None:
-        values["captions"] = CaptionsConfig(validate_language_tag(language))
+        values["captions"] = CaptionsConfig(validate_caption_selection(language))
     result = replace(file_config, **values)
     if sponsorblock is not None:
         result = replace(

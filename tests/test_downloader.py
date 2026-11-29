@@ -172,6 +172,45 @@ def test_download_orchestration(monkeypatch):
     assert not roots[0].exists()
 
 
+def test_list_caption_tracks_ranks_without_download(monkeypatch):
+    import yt_transcript.downloader as module
+
+    calls = []
+
+    class FakeDL:
+        def __init__(self, params):
+            assert params["skip_download"] and params["cachedir"] is False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def extract_info(self, url, **kwargs):
+            calls.append((url, kwargs))
+            return {
+                "id": ID,
+                "subtitles": {"en": [{"ext": "vtt", "url": "https://example.test/en"}]},
+                "automatic_captions": {
+                    "en": [{"ext": "vtt", "url": "https://example.test/en-auto"}],
+                    "es": [{"ext": "vtt", "url": "https://example.test/es?tlang=es"}],
+                    "de": [{"ext": "srt", "url": "https://example.test/de"}],
+                },
+            }
+
+    monkeypatch.setattr(module, "ensure_deno", lambda: None)
+    monkeypatch.setattr(module, "YoutubeDL", FakeDL)
+    listing = module.list_caption_tracks(f"https://youtu.be/{ID}")
+    assert listing.video_id == ID
+    assert [(track.language, track.automatic) for track in listing.tracks] == [
+        ("en", False),
+        ("es", True),
+    ]
+    canonical = f"https://www.youtube.com/watch?v={ID}"
+    assert calls == [(canonical, {"download": False, "process": False})]
+
+
 @pytest.fixture
 def fake_download(monkeypatch, tmp_path):
     from pathlib import Path

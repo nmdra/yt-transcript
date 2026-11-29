@@ -2,8 +2,8 @@ import asyncio
 from dataclasses import asdict, replace
 
 import pytest
-from mcp import Client
 from mcp.types import TextContent
+from mcp_client import Client
 
 from yt_transcript import formatter, service
 from yt_transcript.chapters import Chapter
@@ -280,7 +280,7 @@ def test_sdk_schema_and_server_controls(source, monkeypatch):
         runner = Runner()
         config = AppConfig(model="saved-model", timeout_seconds=600, max_chunks=2)
         async with Client(create_server(config, runner=runner)) as client:
-            tool = (await client.list_tools()).tools[0]
+            tool = (await client.list_tools())[0]
             schema = tool.input_schema["properties"]["output_format"]
             assert schema["default"] == "plain_text"
             assert schema["enum"] == ["plain_text", "markdown"]
