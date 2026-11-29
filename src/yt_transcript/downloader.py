@@ -31,6 +31,13 @@ class CaptionTrack:
     formats: tuple[dict[str, Any], ...]
 
 
+@dataclass(frozen=True)
+class CaptionTrackList:
+    video_id: str
+    tracks: tuple[CaptionTrack, ...]
+    selected: str | None
+
+
 def validate_youtube_url(url: str) -> str:
     def invalid():
         return TranscriptError(
@@ -238,6 +245,119 @@ def ensure_deno() -> None:
         ) from None
 
 
+def _base_options(logger: WarningCollector, template: str) -> dict[str, Any]:
+    return {
+        # Extraction is process=False; these flags surface omitted-track warnings.
+        # Only the selected source remains enabled at the processing/download step.
+        "writesubtitles": True,
+        "writeautomaticsub": True,
+        "skip_download": True,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": False,
+        "noprogress": True,
+        "logger": logger,
+        "outtmpl": template,
+        "subtitlesformat": "vtt",
+        "cachedir": False,
+        "remote_components": set(),
+        "ignoreerrors": False,
+        "postprocessors": [],
+        "writethumbnail": False,
+        "writeinfojson": False,
+        "socket_timeout": 30,
+        "retries": 3,
+        "extractor_retries": 3,
+        "retry_sleep_functions": {"http": retry_delay, "extractor": retry_delay},
+    }
+
+
+_LIVE_MESSAGES = {
+    "is_live": "active livestreams are not supported",
+    "is_upcoming": "video has not started",
+    "post_live": "livestream processing is incomplete; try again later",
+}
+
+
+def _reject_unsupported(info: Mapping[str, Any], phase: str) -> None:
+    if info.get("_type", "video") != "video":
+        raise TranscriptError(
+            ErrorInfo(
+                "YOUTUBE_EXTRACT_FAILED",
+                "Expected one video result.",
+                phase=phase,
+            )
+        )
+    if info.get("live_status") in _LIVE_MESSAGES:
+        raise TranscriptError(
+            ErrorInfo(
+                "UNSUPPORTED_LIVESTREAM",
+                _LIVE_MESSAGES[str(info["live_status"])],
+                phase=phase,
+            )
+        )
+
+
+def list_caption_tracks(url: str, *, language: str = "en") -> CaptionTrackList:
+    """List every VTT-capable caption track without downloading captions."""
+    canonical = validate_youtube_url(url)
+    video_id = canonical.split("v=", 1)[1]
+    ensure_deno()
+    logger = WarningCollector()
+    phase = "metadata_extract"
+    with TemporaryDirectory(prefix="yt-transcript-") as directory:
+        root = Path(directory).resolve()
+        options = _base_options(logger, str(root / "captions.%(ext)s"))
+        try:
+            with YoutubeDL(cast(Any, options)) as ydl:
+                info: Any = ydl.extract_info(canonical, download=False, process=False)
+                if not isinstance(info, dict):
+                    raise ValueError
+                _reject_unsupported(info, phase)
+                phase = "caption_select"
+                tracks = _unique_tracks(info)
+                if not tracks and logger.access_limited:
+                    raise TranscriptError(
+                        ErrorInfo(
+                            "YOUTUBE_ACCESS_LIMITED",
+                            "Caption availability could not be fully verified.",
+                            "Check permitted browser access and supported runtime setup.",
+                            phase,
+                        )
+                    )
+                try:
+                    selected = select_caption_track(info, language).language
+                except TranscriptError:
+                    selected = None
+        except AppError:
+            raise
+        except Exception as exc:
+            raise classify_ytdlp_error(exc, phase=phase) from None
+    return CaptionTrackList(video_id, tracks, selected)
+
+
+def _unique_tracks(info: Mapping[str, Any]) -> tuple[CaptionTrack, ...]:
+    """Keep one track per language, preferring manual captions over automatic ones."""
+    found: dict[str, CaptionTrack] = {}
+    for automatic, source in ((False, "subtitles"), (True, "automatic_captions")):
+        tracks = info.get(source) or {}
+        if not isinstance(tracks, Mapping):
+            continue
+        for language_key, formats in tracks.items():
+            if not isinstance(language_key, str) or not isinstance(
+                formats, list | tuple
+            ):
+                continue
+            vtt = tuple(
+                f for f in formats if isinstance(f, dict) and f.get("ext") == "vtt"
+            )
+            if vtt and language_key.lower() not in found:
+                found[language_key.lower()] = CaptionTrack(language_key, automatic, vtt)
+    return tuple(
+        sorted(found.values(), key=lambda t: (t.automatic, t.language.lower()))
+    )
+
+
 def download_caption_vtt(
     url: str, *, language: str = "en", verbose: bool = False
 ) -> DownloadedCaptions:
@@ -247,30 +367,7 @@ def download_caption_vtt(
     phase = "metadata_extract"
     with TemporaryDirectory(prefix="yt-transcript-") as directory:
         root = Path(directory).resolve()
-        options = {
-            # Extraction is process=False; these flags surface omitted-track warnings.
-            # Only the selected source remains enabled at the processing/download step.
-            "writesubtitles": True,
-            "writeautomaticsub": True,
-            "skip_download": True,
-            "noplaylist": True,
-            "quiet": True,
-            "no_warnings": False,
-            "noprogress": True,
-            "logger": logger,
-            "outtmpl": str(root / "captions.%(ext)s"),
-            "subtitlesformat": "vtt",
-            "cachedir": False,
-            "remote_components": set(),
-            "ignoreerrors": False,
-            "postprocessors": [],
-            "writethumbnail": False,
-            "writeinfojson": False,
-            "socket_timeout": 30,
-            "retries": 3,
-            "extractor_retries": 3,
-            "retry_sleep_functions": {"http": retry_delay, "extractor": retry_delay},
-        }
+        options = _base_options(logger, str(root / "captions.%(ext)s"))
         try:
             with YoutubeDL(cast(Any, options)) as ydl:
                 info: Any = ydl.extract_info(canonical, download=False, process=False)

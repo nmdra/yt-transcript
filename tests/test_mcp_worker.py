@@ -633,6 +633,24 @@ def test_request_language_is_optional_and_validated():
         validate_request(_language_request(language="fr EN"))
 
 
+def test_dispatch_list_caption_tracks(monkeypatch):
+    from yt_transcript import service
+    from yt_transcript.mcp_worker import dispatch
+
+    captured = []
+
+    def tracks(url, *, language):
+        captured.append((url, language))
+        return {"video_id": "abcdefghijk", "tracks": [], "selected": None}
+
+    monkeypatch.setattr(service, "list_caption_tracks", tracks)
+    request = _language_request()
+    request["operation"] = "list_caption_tracks"
+    request["language"] = "de"
+    assert dispatch(validate_request(request))["video_id"] == "abcdefghijk"
+    assert captured == [("https://youtu.be/abcdefghijk", "de")]
+
+
 def test_dispatch_defaults_language_to_english(monkeypatch):
     from yt_transcript import service
     from yt_transcript.mcp_worker import dispatch
