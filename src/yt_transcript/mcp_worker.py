@@ -109,9 +109,7 @@ def dispatch(request: dict) -> Mapping[str, Any]:
     if operation == "get_video_info":
         return service.get_video_info(request["url"], **options)
     if operation == "list_caption_tracks":
-        return service.list_caption_tracks(
-            request["url"], language=request.get("language", "en")
-        )
+        return service.list_caption_tracks(request["url"])
     if operation == "get_transcript_segment":
         return service.get_transcript_segment(
             request["url"],

@@ -80,6 +80,7 @@ def test_mcp_provider_is_server_owned(monkeypatch, mode, editorial):
                 "url",
                 "mode",
                 "output_format",
+                "language",
             }
             result = await client.call_tool(
                 "get_transcript",

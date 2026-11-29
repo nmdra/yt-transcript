@@ -65,6 +65,7 @@ def test_tools_schemas_and_success(description):
             assert [tool.name for tool in tools] == [
                 "get_transcript",
                 "get_video_info",
+                "list_caption_tracks",
                 "get_transcript_segment",
                 "search_transcript",
                 "get_transcript_page",
@@ -73,6 +74,7 @@ def test_tools_schemas_and_success(description):
                 "url",
                 "mode",
                 "output_format",
+                "language",
             }
             assert not runner.calls
             tool = tools[0]

@@ -619,3 +619,9 @@ def test_json_keeps_sponsorblock_warning_inside_the_document(monkeypatch, capsys
     assert document["sponsorblock"]["status"] == "lookup_failed"
     assert document["sponsorblock"]["warning"]
     assert captured.err == ""
+
+
+def test_cli_rejects_auto_language(capsys):
+    assert main([URL, "--no-config", "--raw", "--language", "auto"]) == 2
+    captured = capsys.readouterr()
+    assert "only supported by the MCP server" in captured.err

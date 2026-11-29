@@ -35,7 +35,6 @@ class CaptionTrack:
 class CaptionTrackList:
     video_id: str
     tracks: tuple[CaptionTrack, ...]
-    selected: str | None
 
 
 def validate_youtube_url(url: str) -> str:
@@ -298,7 +297,7 @@ def _reject_unsupported(info: Mapping[str, Any], phase: str) -> None:
         )
 
 
-def list_caption_tracks(url: str, *, language: str = "en") -> CaptionTrackList:
+def list_caption_tracks(url: str) -> CaptionTrackList:
     """List every VTT-capable caption track without downloading captions."""
     canonical = validate_youtube_url(url)
     video_id = canonical.split("v=", 1)[1]
@@ -325,15 +324,11 @@ def list_caption_tracks(url: str, *, language: str = "en") -> CaptionTrackList:
                             phase,
                         )
                     )
-                try:
-                    selected = select_caption_track(info, language).language
-                except TranscriptError:
-                    selected = None
         except AppError:
             raise
         except Exception as exc:
             raise classify_ytdlp_error(exc, phase=phase) from None
-    return CaptionTrackList(video_id, tracks, selected)
+    return CaptionTrackList(video_id, tracks)
 
 
 def _unique_tracks(info: Mapping[str, Any]) -> tuple[CaptionTrack, ...]:

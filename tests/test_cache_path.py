@@ -279,7 +279,9 @@ def test_server_language_is_private_and_propagated(tmp_path):
         ) as client:
             tools = await client.list_tools()
             assert all(
-                "language" not in tool.input_schema["properties"] for tool in tools
+                "language" in tool.input_schema["properties"]
+                for tool in tools
+                if tool.name != "list_caption_tracks"
             )
             result = await client.call_tool("get_transcript", {"url": URL})
             assert not result.is_error

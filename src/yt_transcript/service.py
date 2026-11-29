@@ -106,7 +106,6 @@ class CaptionTrackResult(TypedDict):
 class CaptionTracksResult(TypedDict):
     video_id: str
     tracks: list[CaptionTrackResult]
-    selected: str | None
 
 
 class SegmentCueResult(TypedDict):
@@ -624,8 +623,8 @@ def _checked_result(operation: str, result: Any) -> Any:
     return result
 
 
-def list_caption_tracks(url: str, *, language: str = "en") -> CaptionTracksResult:
-    listing = downloader_list_caption_tracks(url, language=language)
+def list_caption_tracks(url: str) -> CaptionTracksResult:
+    listing = downloader_list_caption_tracks(url)
     return _checked_result(
         "list_caption_tracks",
         {
@@ -638,7 +637,6 @@ def list_caption_tracks(url: str, *, language: str = "en") -> CaptionTracksResul
                 }
                 for track in listing.tracks
             ],
-            "selected": listing.selected,
         },
     )
 

@@ -25,6 +25,7 @@ def test_real_stdio_outside_repository(tmp_path):
             assert [tool.name for tool in tools] == [
                 "get_transcript",
                 "get_video_info",
+                "list_caption_tracks",
                 "get_transcript_segment",
                 "search_transcript",
                 "get_transcript_page",
@@ -36,7 +37,7 @@ def test_real_stdio_outside_repository(tmp_path):
             assert result.is_error
             assert "INVALID_URL" in text_content(result)
             assert "secret" not in text_content(result)
-            assert len((await client.list_tools()).tools) == 5
+            assert len((await client.list_tools()).tools) == 6
 
     asyncio.run(check())
 
@@ -83,7 +84,7 @@ def test_stdout_contains_only_jsonrpc(tmp_path):
                 {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
             )
             listing = await asyncio.wait_for(process.stdout.readline(), 10)
-            assert len(json.loads(listing)["result"]["tools"]) == 5
+            assert len(json.loads(listing)["result"]["tools"]) == 6
             process.stdin.close()
             tail = await asyncio.wait_for(process.stdout.read(), 10)
             assert await asyncio.wait_for(process.wait(), 10) == 0
@@ -166,7 +167,7 @@ create_server(AppConfig(),runner=WorkerRunner()).run(transport="stdio")
                     break
                 await asyncio.sleep(0.01)
             assert not root.exists()
-            assert len((await client.list_tools()).tools) == 5
+            assert len((await client.list_tools()).tools) == 6
             marker.unlink()
             task = asyncio.create_task(
                 client.call_tool(
@@ -306,11 +307,12 @@ create_server(AppConfig()).run(transport="stdio")
 
         async with Client(params, raise_exceptions=True) as client:
             tools = (await client.list_tools()).tools
-            assert len(tools) == 5
+            assert len(tools) == 6
             assert set(tools[0].input_schema["properties"]) == {
                 "url",
                 "mode",
                 "output_format",
+                "language",
             }
             url = "https://youtu.be/abcdefghijk"
             plain = await client.call_tool("get_transcript", {"url": url})

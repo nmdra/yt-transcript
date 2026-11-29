@@ -639,16 +639,15 @@ def test_dispatch_list_caption_tracks(monkeypatch):
 
     captured = []
 
-    def tracks(url, *, language):
-        captured.append((url, language))
-        return {"video_id": "abcdefghijk", "tracks": [], "selected": None}
+    def tracks(url):
+        captured.append(url)
+        return {"video_id": "abcdefghijk", "tracks": []}
 
     monkeypatch.setattr(service, "list_caption_tracks", tracks)
     request = _language_request()
     request["operation"] = "list_caption_tracks"
-    request["language"] = "de"
     assert dispatch(validate_request(request))["video_id"] == "abcdefghijk"
-    assert captured == [("https://youtu.be/abcdefghijk", "de")]
+    assert captured == ["https://youtu.be/abcdefghijk"]
 
 
 def test_dispatch_defaults_language_to_english(monkeypatch):

@@ -207,13 +207,8 @@ def test_list_caption_tracks_ranks_without_download(monkeypatch):
         ("en", False),
         ("es", True),
     ]
-    assert listing.selected == "en"
-    assert (
-        module.list_caption_tracks(f"https://youtu.be/{ID}", language="fr").selected
-        is None
-    )
     canonical = f"https://www.youtube.com/watch?v={ID}"
-    assert calls == [(canonical, {"download": False, "process": False})] * 2
+    assert calls == [(canonical, {"download": False, "process": False})]
 
 
 @pytest.fixture

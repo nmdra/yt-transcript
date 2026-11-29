@@ -470,6 +470,7 @@ def test_mcp_server_summary_policy_and_compatibility_round_trip(tmp_path, monkey
                 "url",
                 "mode",
                 "output_format",
+                "language",
             }
             for mode in ("filtered", "full"):
                 result = await client.call_tool(

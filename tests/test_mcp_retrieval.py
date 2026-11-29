@@ -614,6 +614,7 @@ def test_sdk_multi_operation_snapshot_acceptance(monkeypatch, tmp_path):
             assert [tool.name for tool in tools] == [
                 "get_transcript",
                 "get_video_info",
+                "list_caption_tracks",
                 "get_transcript_segment",
                 "search_transcript",
                 "get_transcript_page",
@@ -622,6 +623,7 @@ def test_sdk_multi_operation_snapshot_acceptance(monkeypatch, tmp_path):
                 "url",
                 "mode",
                 "output_format",
+                "language",
             }
             schemas = {tool.name: tool.output_schema for tool in tools}
 
