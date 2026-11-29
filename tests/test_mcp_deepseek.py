@@ -4,7 +4,7 @@ import asyncio
 from dataclasses import asdict
 
 import pytest
-from mcp import Client
+from mcp_client import Client
 
 from yt_transcript import deepseek_backend as backend
 from yt_transcript import formatter, service
@@ -190,7 +190,7 @@ def test_all_five_public_schemas_and_retrieval_are_model_free(
     async def check():
         runner = Runner()
         async with Client(create_server(config, runner=runner)) as client:
-            tools = (await client.list_tools()).tools
+            tools = await client.list_tools()
             assert {
                 tool.name: set(tool.input_schema["properties"]) for tool in tools
             } == {

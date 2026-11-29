@@ -324,26 +324,62 @@ class WorkerRunner:
                 raise asyncio.CancelledError
 
 
-def create_server(config: AppConfig, *, runner: Runner | None = None):
-    from mcp.server import MCPServer
-    from mcp.server.mcpserver import Context
-    from mcp.server.mcpserver.exceptions import ToolError
+class RunnerPool:
+    """Create one worker per call and cap concurrent worker processes."""
+
+    def __init__(
+        self,
+        *,
+        concurrency: int = 3,
+        markdown_timeout_seconds: float | None = None,
+        factory: Callable[[], Runner] | None = None,
+    ):
+        self._gate = asyncio.Semaphore(concurrency)
+        self._factory = factory or (
+            lambda: WorkerRunner(markdown_timeout_seconds=markdown_timeout_seconds)
+        )
+        self._active: set[Runner] = set()
+
+    async def run(
+        self, request: dict[str, Any], /, *, on_progress: ProgressCallback | None = None
+    ) -> dict[str, Any]:
+        async with self._gate:
+            worker = self._factory()
+            self._active.add(worker)
+            try:
+                if on_progress is not None:
+                    return await worker.run(request, on_progress=on_progress)
+                return await worker.run(request)
+            finally:
+                self._active.discard(worker)
+
+    async def close(self) -> None:
+        for worker in list(self._active):
+            await worker.close()
+
+
+def create_server(
+    config: AppConfig,
+    *,
+    runner: Runner | None = None,
+    runner_factory: Callable[[], Runner] | None = None,
+):
+    from fastmcp import Context, FastMCP
+    from fastmcp.exceptions import NotFoundError, ToolError
+    from fastmcp.exceptions import ValidationError as FastMCPValidationError
+    from fastmcp.server.middleware import Middleware
     from mcp.types import ToolAnnotations
-    from pydantic import ValidationError
+    from pydantic import ValidationError as PydanticValidationError
 
     class SafeToolError(ToolError):
         def __init__(self, info: ErrorInfo):
             self.info = info
             super().__init__(render_mcp_error(info))
 
-    class SafeMCPServer(MCPServer):
-        async def list_tools(self):
-            tools = await super().list_tools()
-            for tool in tools:
-                tool.input_schema["additionalProperties"] = False
-            return tools
-
-        async def call_tool(self, name, arguments, context=None):
+    class SafeErrors(Middleware):
+        async def on_call_tool(self, context, call_next):
+            name = context.message.name
+            arguments = context.message.arguments
             if (
                 name in TOOL_ARGUMENTS
                 and isinstance(arguments, dict)
@@ -370,9 +406,29 @@ def create_server(config: AppConfig, *, runner: Runner | None = None):
                         validate_page_request(
                             arguments.get("cursor"), arguments.get("max_chars", 12000)
                         )
-                return await super().call_tool(name, arguments, context)
+                return await call_next(context)
             except AppError as exc:
                 raise ToolError(render_mcp_error(exc.info)) from None
+            except NotFoundError:
+                raise ToolError(
+                    render_mcp_error(
+                        ErrorInfo(
+                            "CONFIG_INVALID",
+                            "Invalid tool arguments or tool name.",
+                            phase="config",
+                        )
+                    )
+                ) from None
+            except PydanticValidationError, FastMCPValidationError:
+                raise ToolError(
+                    render_mcp_error(
+                        ErrorInfo(
+                            "CONFIG_INVALID",
+                            "Invalid tool arguments or tool name.",
+                            phase="config",
+                        )
+                    )
+                ) from None
             except ToolError as exc:
                 causes = list(walk_causes(exc))
                 safe = next(
@@ -382,7 +438,7 @@ def create_server(config: AppConfig, *, runner: Runner | None = None):
                 if safe is not None:
                     raise ToolError(render_mcp_error(safe.info)) from None
                 if name not in TOOL_ARGUMENTS or any(
-                    isinstance(cause, ValidationError) for cause in causes
+                    isinstance(cause, PydanticValidationError) for cause in causes
                 ):
                     info = ErrorInfo(
                         "CONFIG_INVALID",
@@ -397,8 +453,9 @@ def create_server(config: AppConfig, *, runner: Runner | None = None):
                 # validation string because it includes raw argument input values.
                 raise ToolError(render_mcp_error(info)) from None
 
-    worker = runner or WorkerRunner(
-        markdown_timeout_seconds=config.mcp.markdown_timeout_seconds
+    worker = runner or RunnerPool(
+        markdown_timeout_seconds=config.mcp.markdown_timeout_seconds,
+        factory=runner_factory,
     )
 
     @asynccontextmanager
@@ -408,7 +465,16 @@ def create_server(config: AppConfig, *, runner: Runner | None = None):
         finally:
             await worker.close()
 
-    server = SafeMCPServer("yt-transcript", lifespan=lifespan)
+    from .mcp_skills import skill_provider
+
+    server = FastMCP(
+        "yt-transcript",
+        providers=[skill_provider()],
+        strict_input_validation=True,
+        mask_error_details=True,
+        middleware=[SafeErrors()],
+        lifespan=lifespan,
+    )
 
     async def invoke(request, on_progress: ProgressCallback | None = None):
         try:
@@ -565,4 +631,4 @@ def create_server(config: AppConfig, *, runner: Runner | None = None):
 
 
 def run_stdio_server(config: AppConfig) -> None:
-    create_server(config).run(transport="stdio")
+    create_server(config).run(transport="stdio", show_banner=False)

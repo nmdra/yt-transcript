@@ -558,8 +558,8 @@ def test_sdk_multi_operation_snapshot_acceptance(monkeypatch, tmp_path):
     import asyncio
 
     import jsonschema
-    from mcp import Client
     from mcp.types import TextContent
+    from mcp_client import Client
 
     from yt_transcript.config import AppConfig
     from yt_transcript.downloader import DownloadedCaptions
@@ -608,9 +608,9 @@ def test_sdk_multi_operation_snapshot_acceptance(monkeypatch, tmp_path):
 
     async def check():
         async with Client(
-            create_server(AppConfig(), runner=DispatchRunner()), raise_exceptions=True
+            create_server(AppConfig(), runner=DispatchRunner())
         ) as client:
-            tools = (await client.list_tools()).tools
+            tools = await client.list_tools()
             assert [tool.name for tool in tools] == [
                 "get_transcript",
                 "get_video_info",

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from mcp import Client
+from mcp_client import Client
 
 from yt_transcript import service
 from yt_transcript.config import (
@@ -173,9 +173,8 @@ def test_server_keeps_cache_path_out_of_public_tool_arguments(tmp_path):
         selected = CacheConfig(path=str(tmp_path / "private" / "selected.db"))
         async with Client(
             create_server(AppConfig(cache=selected), runner=runner),
-            raise_exceptions=True,
         ) as client:
-            tools = (await client.list_tools()).tools
+            tools = await client.list_tools()
             assert all("path" not in tool.input_schema["properties"] for tool in tools)
             assert not runner.calls
             result = await client.call_tool("get_transcript", {"url": URL})
@@ -277,9 +276,8 @@ def test_server_language_is_private_and_propagated(tmp_path):
         runner = Runner()
         async with Client(
             create_server(AppConfig(captions=CaptionsConfig("zh-Hans")), runner=runner),
-            raise_exceptions=True,
         ) as client:
-            tools = (await client.list_tools()).tools
+            tools = await client.list_tools()
             assert all(
                 "language" not in tool.input_schema["properties"] for tool in tools
             )

@@ -2,8 +2,8 @@ import asyncio
 import json
 
 import pytest
-from mcp import Client
 from mcp.types import TextContent
+from mcp_client import Client
 
 from yt_transcript.config import AppConfig
 from yt_transcript.errors import AppError, ErrorInfo
@@ -60,9 +60,8 @@ def test_tools_schemas_and_success(description):
         runner = Runner(description)
         async with Client(
             create_server(AppConfig(mode="raw", model="saved"), runner=runner),
-            raise_exceptions=True,
         ) as client:
-            tools = (await client.list_tools()).tools
+            tools = await client.list_tools()
             assert [tool.name for tool in tools] == [
                 "get_transcript",
                 "get_video_info",
@@ -102,8 +101,11 @@ def test_tools_schemas_and_success(description):
                         {**result.structured_content, "metadata": invalid},
                         tool.output_schema,
                     )
-            assert not (await client.list_resources()).resources
-            assert not (await client.list_prompts()).prompts
+            resources = await client.list_resources()
+            assert resources and all(
+                str(resource.uri).startswith("skill://") for resource in resources
+            )
+            assert not await client.list_prompts()
 
     asyncio.run(check())
 
@@ -120,12 +122,20 @@ def test_server_configures_markdown_deadline(monkeypatch):
             created.append(kwargs)
 
     monkeypatch.setattr(mcp_server, "WorkerRunner", CapturingRunner)
-    create_server(AppConfig(mcp=MCPConfig(1800)))
-    create_server(AppConfig())
-    assert created == [
-        {"markdown_timeout_seconds": 1800},
-        {"markdown_timeout_seconds": 300},
-    ]
+
+    async def check():
+        for timeout in (1800, 300):
+            server = create_server(AppConfig(mcp=MCPConfig(timeout)))
+            async with Client(server) as client:
+                await client.call_tool(
+                    "get_transcript", {"url": "https://youtu.be/abcdefghijk"}
+                )
+        assert created == [
+            {"markdown_timeout_seconds": 1800},
+            {"markdown_timeout_seconds": 300},
+        ]
+
+    asyncio.run(check())
 
 
 def test_schema_errors_never_echo_arguments(caplog):
