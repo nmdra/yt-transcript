@@ -51,7 +51,7 @@ Install from the pinned source tag:
 
 ```sh
 uv tool install --python 3.14.7 \
-  'yt-transcript[mcp] @ git+https://github.com/nmdra/yt-transcript.git@v1.2.2'
+  'yt-transcript[mcp] @ git+https://github.com/nmdra/yt-transcript.git@v1.4.0'
 yt-transcript --version
 yt-transcript --help
 yt-transcript --doctor
@@ -70,7 +70,7 @@ Always specify this repository or its verified release wheel.
 
 Use this method for the [agent installation prompt](agent-install.md).
 This method requires the [GitHub CLI](https://cli.github.com/).
-This repository and the approved `v1.2.2` release are public.
+This repository and the approved `v1.4.0` release are public.
 Authenticate if the CLI requests authentication or access is unavailable.
 Do not put tokens in commands or download URLs.
 
@@ -80,9 +80,9 @@ Alternatively, select a new directory.
 `gh release download` does not overwrite existing files.
 
 ```sh
-release_dir="$HOME/.local/share/yt-transcript/releases/v1.2.2"
+release_dir="$HOME/.local/share/yt-transcript/releases/v1.4.0"
 mkdir -p "$release_dir"
-gh release download v1.2.2 --repo nmdra/yt-transcript --dir "$release_dir"
+gh release download v1.4.0 --repo nmdra/yt-transcript --dir "$release_dir"
 (cd "$release_dir" && sha256sum --check SHA256SUMS)
 ```
 
