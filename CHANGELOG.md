@@ -7,6 +7,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-14
+
+### Changed
+
+- Bump the minimum `yt-dlp` requirement to 2026.12.6 and the locked `yt-dlp-ejs` to 0.9.0
+- Bump the minimum FastMCP requirement to 4.2.8
+- Refresh the development and CI dependency pins
+
 ## [1.4.0] - 2026-11-29
 
 ### Added
