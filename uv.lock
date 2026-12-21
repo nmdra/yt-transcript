@@ -1643,7 +1643,7 @@ dev = [
 requires-dist = [
     { name = "fastmcp", extras = ["tasks", "events"], marker = "extra == 'mcp'", specifier = ">=4.2.8" },
     { name = "pyyaml", specifier = ">=6.0.3" },
-    { name = "yt-dlp", extras = ["default"], specifier = ">=2026.12.6" },
+    { name = "yt-dlp", extras = ["default"], specifier = ">=2026.12.12" },
 ]
 provides-extras = ["mcp"]
 
