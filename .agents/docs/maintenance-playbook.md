@@ -161,10 +161,12 @@ yt-transcript --doctor
 dependency ranges again, so `yt-dlp` may be newer than the lock. That is expected
 if it is at or above the new minimum.
 
-Check the MCP surface offline:
+Check the MCP surface offline. Use the tool environment's interpreter, because the
+system `python` does not have FastMCP installed:
 
 ```sh
-cd /tmp && python - <<'EOF'
+TOOL_PY="$(uv tool dir)/yt-transcript/bin/python"
+cd /tmp && "$TOOL_PY" - <<'EOF'
 import asyncio
 from fastmcp import Client
 from fastmcp.skills.client import SkillsClientExtension
