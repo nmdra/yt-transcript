@@ -19,7 +19,7 @@ Deno must be on `PATH`.
 The selected yt-dlp release supports Deno 2.3.0 or newer.
 
 The `yt-dlp[default]` dependency supplies EJS scripts.
-The locked yt-dlp 2026.12.6 release requires yt-dlp-ejs 0.9.0.
+The locked yt-dlp 2026.12.12 release requires yt-dlp-ejs 0.9.0.
 The tool disables automatic remote EJS component downloads.
 
 For Markdown, install [Pi](https://pi.dev) separately.

@@ -7,6 +7,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-21
+
+### Changed
+
+- Bump the minimum `yt-dlp` requirement to 2026.12.12
+- Bump the minimum FastMCP requirement to 4.2.10 and update `sse-starlette` to 4.0.1
+- Refresh the development and CI dependency pins
+
 ## [1.4.1] - 2026-12-14
 
 ### Changed
