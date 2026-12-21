@@ -24,7 +24,7 @@ dependencies = ["yt-dlp[default]>=2026.12.6", "PyYAML>=6.0.3"]
 mcp = ["fastmcp[tasks,events]>=4.2.8"]
 
 [dependency-groups]
-dev = ["mcp>=2.3.0", "pytest>=9.2.0", "ruff>=0.17.7"]
+dev = ["mcp>=2.3.0", "pytest>=9.2.0", "ruff>=0.17.8"]
 
 [project.scripts]
 yt-transcript = "yt_transcript.cli:main"
