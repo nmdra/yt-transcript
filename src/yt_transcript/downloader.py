@@ -122,16 +122,7 @@ def _caption_candidates(
             translated = uses_translated_track(formats)
             normalized = normalize_track_language(language_key, formats)
             if normalized is None:
-                # Last-resort fallback applies only when the raw key itself matches
-                # an explicit request. Curated listings omit underivable tracks.
-                if target_matches(language_key, target, strict=strict):
-                    normalized = normalize_track_language(
-                        language_key, formats, fallback=target
-                    )
-                    if normalized is None:
-                        continue
-                else:
-                    continue
+                continue
             normalized_lower = normalized.lower()
             if not target_matches(normalized_lower, target, strict=strict):
                 continue

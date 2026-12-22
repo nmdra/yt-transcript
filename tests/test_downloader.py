@@ -558,6 +558,30 @@ def test_normalize_track_language_order_and_derivation():
         == "fr"
     )
     assert normalize_track_language("en-en", vtt("https://x.test/a?tlang=en")) == "en"
+    # yt-dlp appends the source key to manual translation tlang values and keys.
+    assert (
+        normalize_track_language(
+            "af-en-7jQRn4PZiBI",
+            vtt("https://x.test/a?lang=en&tlang=af-en-7jQRn4PZiBI"),
+        )
+        == "af"
+    )
+    assert (
+        normalize_track_language("af-en", vtt("https://x.test/a?lang=en&tlang=af-en"))
+        == "af"
+    )
+    assert (
+        normalize_track_language(
+            "zh-Hans-en-7jQRn4PZiBI",
+            vtt("https://x.test/a?lang=en&tlang=zh-Hans-en-7jQRn4PZiBI"),
+        )
+        == "zh-Hans"
+    )
+    assert (
+        normalize_track_language("en-en-7jQRn4PZiBI", vtt("https://x.test/a?lang=en"))
+        == "en"
+    )
+    assert normalize_track_language("af-en", vtt("https://x.test/a?lang=en")) == "af"
     # A valid raw key is preserved before lang or prefix derivation.
     for tag in ("en", "en-orig", "en-US", "zh-Hans", "zh-Hant", "pt-PT", "yue"):
         assert normalize_track_language(tag, vtt("https://x.test/a?lang=en")) == tag
@@ -576,7 +600,6 @@ def test_normalize_track_language_order_and_derivation():
     assert normalize_track_language("pt-PT-7jQRn4PZiBI", vtt()) == "pt-PT"
     # Malformed URLs and underivable keys never leak or guess.
     assert normalize_track_language("en-7jQRn4PZiBI", vtt("http://[::1")) == "en"
-    assert normalize_track_language("a-7jQRn4PZiBI", vtt()) is None
     assert normalize_track_language("a-7jQRn4PZiBI", vtt()) is None
     assert normalize_track_language("a-7jQRn4PZiBI", vtt(), fallback="en") == "en"
     assert normalize_track_language("a-7jQRn4PZiBI", vtt(), fallback="1x") is None
@@ -616,7 +639,24 @@ def test_translated_tracks_rank_after_native_and_use_tlang():
     assert translated.language == "af"
     assert translated.automatic is True
     assert translated.translated is True
-    assert "tlang=af" in translated.formats[0]["url"]
+    assert "tlang=af-en-7jQRn4PZiBI" in translated.formats[0]["url"]
+
+
+def test_manual_translation_with_standard_source_key_normalizes_target():
+    info = {
+        "subtitles": {"en": [{"ext": "vtt", "url": "https://x.test/a?lang=en"}]},
+        "automatic_captions": {
+            "af-en": [
+                {
+                    "ext": "vtt",
+                    "url": "https://x.test/a?lang=en&tlang=af-en",
+                }
+            ]
+        },
+    }
+    translated = select_caption_track(info, "af")
+    assert translated.language == "af"
+    assert translated.translated is True
 
 
 def test_curated_listing_deduplicates_and_hides_translations_by_default(monkeypatch):

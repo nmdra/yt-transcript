@@ -1,6 +1,6 @@
 """Caption track language normalization and compatibility helpers."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from urllib.parse import parse_qs, urlsplit
 
 from .config import validate_language_tag
@@ -14,9 +14,9 @@ def _valid_tag(value: object) -> str | None:
         return None
 
 
-def _url_language(formats: object, parameter: str) -> str | None:
+def _url_values(formats: object, parameter: str) -> Iterator[str]:
     if not isinstance(formats, (list, tuple)):
-        return None
+        return
     for item in formats:
         if not isinstance(item, Mapping):
             continue
@@ -27,10 +27,30 @@ def _url_language(formats: object, parameter: str) -> str | None:
             query = parse_qs(urlsplit(url).query, keep_blank_values=True)
         except ValueError:
             continue
-        for value in query.get(parameter, []):
-            tag = _valid_tag(value)
-            if tag is not None:
-                return tag
+        yield from query.get(parameter, [])
+
+
+def _url_language(formats: object, parameter: str) -> str | None:
+    for value in _url_values(formats, parameter):
+        tag = _valid_tag(value)
+        if tag is not None:
+            return tag
+    return None
+
+
+def _strip_source_suffix(value: str, source: str | None) -> str | None:
+    """Remove the source key yt-dlp appends to translated manual tracks."""
+    if source is None:
+        return None
+    parts = value.split("-")
+    source_parts = source.lower().split("-")
+    for index in range(1, len(parts) - len(source_parts) + 1):
+        if [
+            part.lower() for part in parts[index : index + len(source_parts)]
+        ] == source_parts:
+            candidate = _valid_tag("-".join(parts[:index]))
+            if candidate is not None:
+                return candidate
     return None
 
 
@@ -41,13 +61,21 @@ def normalize_track_language(
     fallback: str | None = None,
 ) -> str | None:
     """Derive one strict BCP-47 language tag for an upstream caption track."""
-    translated = _url_language(formats, "tlang")
-    if translated is not None:
-        return translated
+    source = _url_language(formats, "lang")
+    for value in _url_values(formats, "tlang"):
+        target = _strip_source_suffix(value, source)
+        if target is not None:
+            return target
+        translated = _valid_tag(value)
+        if translated is not None:
+            return translated
+    if isinstance(raw_key, str):
+        target = _strip_source_suffix(raw_key, source)
+        if target is not None:
+            return target
     valid_key = _valid_tag(raw_key)
     if valid_key is not None:
         return valid_key
-    source = _url_language(formats, "lang")
     if source is not None:
         return source
     if isinstance(raw_key, str):

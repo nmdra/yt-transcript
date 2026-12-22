@@ -42,12 +42,15 @@ def synthetic_caption_info(
     automatic: dict[str, list[dict[str, Any]]] = {
         "en-orig": _formats("auto-en-orig", lang="en", label="English (Original)"),
         "en-en-7jQRn4PZiBI": _formats(
-            "translated-en", lang="en", tlang="en", label="English from English"
+            "translated-en", lang="en", label="English from English"
         ),
     }
     if include_translations:
         automatic["af-en-7jQRn4PZiBI"] = _formats(
-            "translated-af", lang="en", tlang="af", label="Afrikaans from English"
+            "translated-af",
+            lang="en",
+            tlang="af-en-7jQRn4PZiBI",
+            label="Afrikaans from English",
         )
     if include_standard:
         subtitles.update(
