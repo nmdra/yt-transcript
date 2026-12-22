@@ -4,7 +4,7 @@ import pytest
 
 from yt_transcript import cli, doctor, formatter, service
 from yt_transcript import deepseek_backend as backend
-from yt_transcript.config import SponsorBlockConfig
+from yt_transcript.config import CacheConfig, SponsorBlockConfig
 from yt_transcript.downloader import DownloadedCaptions
 from yt_transcript.errors import classify_deepseek_failure
 from yt_transcript.mcp_policy import MCPFormattingPolicy
@@ -271,6 +271,7 @@ def test_doctor_checks_only_presence_without_exposing_values(monkeypatch, config
         include_pi=False,
         provider="deepseek",
         model="PRIVATE_MODEL_SENTINEL" if configured else None,
+        cache=CacheConfig(enabled=False),
     )
     entries = {check.name: check for check in report.checks}
     assert entries["Pi"].detail == "not required"

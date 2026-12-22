@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 from dataclasses import asdict, dataclass
@@ -81,6 +82,27 @@ def _cache_check(config: CacheConfig | None) -> DoctorCheck:
     missing: list[Path] = []
     try:
         base = TranscriptCache(**asdict(selected)).path
+        try:
+            info = base.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            if not stat.S_ISREG(info.st_mode) or (
+                os.name == "posix"
+                and (
+                    info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) & 0o077
+                    or not info.st_mode & stat.S_IWUSR
+                )
+            ):
+                return DoctorCheck("Cache", "error", "storage unavailable")
+            connection = sqlite3.connect(base.as_uri() + "?mode=ro", uri=True)
+            try:
+                connection.execute("PRAGMA quick_check").fetchone()
+            except sqlite3.Error:
+                return DoctorCheck("Cache", "error", "storage unavailable")
+            finally:
+                connection.close()
         directory = base.parent
         missing = _missing_ancestors(directory)
         probe_path = directory / f".yt-transcript-doctor-{os.urandom(8).hex()}.db"

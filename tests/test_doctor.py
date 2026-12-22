@@ -3,6 +3,7 @@ from collections import namedtuple
 from types import SimpleNamespace
 
 from yt_transcript import doctor
+from yt_transcript.config import CacheConfig
 
 
 def test_all_checks_mocked(monkeypatch):
@@ -26,13 +27,13 @@ def test_all_checks_mocked(monkeypatch):
         )
 
     monkeypatch.setattr(doctor.subprocess, "run", run)
-    report = doctor.run_doctor()
+    report = doctor.run_doctor(cache=CacheConfig(enabled=False))
     assert report.healthy
     assert len(calls) == 2
     assert "--offline" in calls[1][0] and "--no-extensions" in calls[1][0]
     assert all(call[1]["timeout"] == 5 for call in calls)
     calls.clear()
-    assert doctor.run_doctor(include_pi=False).healthy
+    assert doctor.run_doctor(include_pi=False, cache=CacheConfig(enabled=False)).healthy
     assert len(calls) == 1 and calls[0][0][0] == "deno"
 
 
@@ -45,7 +46,7 @@ def test_user_selected_python_baseline(monkeypatch):
         monkeypatch.setattr(
             doctor, "sys", SimpleNamespace(version_info=version(3, 14, micro))
         )
-        report = doctor.run_doctor(include_pi=False)
+        report = doctor.run_doctor(include_pi=False, cache=CacheConfig(enabled=False))
         assert report.checks[0].name == "Python"
         assert report.checks[0].status == expected
 
@@ -58,15 +59,13 @@ def test_multiple_failures(monkeypatch):
 
     monkeypatch.setattr(doctor.metadata, "version", missing)
     monkeypatch.setattr(doctor.metadata, "requires", missing)
-    report = doctor.run_doctor()
+    report = doctor.run_doctor(cache=CacheConfig(enabled=False))
     assert not report.healthy
     assert sum(check.status == "error" for check in report.checks) >= 5
     assert "overall: error" in doctor.render_doctor(report)
 
 
 def test_cache_check_disabled_and_writable_roundtrip_cleanup(tmp_path):
-    from yt_transcript.config import CacheConfig
-
     disabled = doctor._cache_check(CacheConfig(enabled=False))
     assert (disabled.name, disabled.status, disabled.detail) == (
         "Cache",
@@ -87,8 +86,6 @@ def test_cache_check_disabled_and_writable_roundtrip_cleanup(tmp_path):
 
 
 def test_cache_check_broken_paths_are_safe(tmp_path):
-    from yt_transcript.config import CacheConfig
-
     blocked = tmp_path / "private" / "blocked"
     blocked.parent.mkdir(mode=0o700)
     blocked.write_text("file")
@@ -103,3 +100,15 @@ def test_cache_check_broken_paths_are_safe(tmp_path):
         check = doctor._cache_check(CacheConfig(path=str(unsafe / "transcripts.db")))
         assert (check.status, check.detail) == ("error", "storage unavailable")
         assert "unsafe" not in check.detail
+
+    directory = tmp_path / "cache-dir"
+    directory.mkdir(mode=0o700)
+    check = doctor._cache_check(CacheConfig(path=str(directory)))
+    assert (check.status, check.detail) == ("error", "storage unavailable")
+
+    corrupt = tmp_path / "corrupt.db"
+    corrupt.write_text("not a database")
+    if __import__("os").name == "posix":
+        corrupt.chmod(0o600)
+    check = doctor._cache_check(CacheConfig(path=str(corrupt)))
+    assert (check.status, check.detail) == ("error", "storage unavailable")
