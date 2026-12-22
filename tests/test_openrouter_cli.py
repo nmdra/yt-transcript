@@ -182,9 +182,12 @@ def test_doctor_configuration_is_offline(monkeypatch, capsys):
         )
         == 0
     )
+    from yt_transcript.config import CacheConfig
+
     assert seen[0] == {
         "include_pi": False,
         "provider": "openrouter",
         "model": "provider/model",
+        "cache": CacheConfig(),
     }
     assert "not verified" in capsys.readouterr().out

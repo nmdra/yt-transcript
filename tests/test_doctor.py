@@ -62,3 +62,44 @@ def test_multiple_failures(monkeypatch):
     assert not report.healthy
     assert sum(check.status == "error" for check in report.checks) >= 5
     assert "overall: error" in doctor.render_doctor(report)
+
+
+def test_cache_check_disabled_and_writable_roundtrip_cleanup(tmp_path):
+    from yt_transcript.config import CacheConfig
+
+    disabled = doctor._cache_check(CacheConfig(enabled=False))
+    assert (disabled.name, disabled.status, disabled.detail) == (
+        "Cache",
+        "ok",
+        "disabled",
+    )
+    target = tmp_path / "cache" / "transcripts.db"
+    assert not (tmp_path / "cache").exists()
+    check = doctor._cache_check(CacheConfig(path=str(target)))
+    assert (check.status, check.detail) == ("ok", "roundtrip verified")
+    assert not target.exists() and not (tmp_path / "cache").exists()
+
+    existing = tmp_path / "existing"
+    existing.mkdir(mode=0o700)
+    check = doctor._cache_check(CacheConfig(path=str(existing / "transcripts.db")))
+    assert (check.status, check.detail) == ("ok", "roundtrip verified")
+    assert existing.is_dir() and list(existing.iterdir()) == []
+
+
+def test_cache_check_broken_paths_are_safe(tmp_path):
+    from yt_transcript.config import CacheConfig
+
+    blocked = tmp_path / "private" / "blocked"
+    blocked.parent.mkdir(mode=0o700)
+    blocked.write_text("file")
+    check = doctor._cache_check(CacheConfig(path=str(blocked / "transcripts.db")))
+    assert (check.status, check.detail) == ("error", "storage unavailable")
+    assert "private" not in check.detail
+
+    unsafe = tmp_path / "unsafe"
+    unsafe.mkdir()
+    if __import__("os").name == "posix":
+        unsafe.chmod(0o755)
+        check = doctor._cache_check(CacheConfig(path=str(unsafe / "transcripts.db")))
+        assert (check.status, check.detail) == ("error", "storage unavailable")
+        assert "unsafe" not in check.detail

@@ -3,12 +3,16 @@
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from importlib import metadata
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
+
+from .config import CacheConfig
 
 
 @dataclass(frozen=True)
@@ -52,12 +56,100 @@ def _tool(name: str, minimum: tuple[int, int, int], flags: list[str]) -> DoctorC
         return DoctorCheck(name, "error", "version check failed")
 
 
+def _missing_ancestors(path: Path) -> list[Path]:
+    missing: list[Path] = []
+    current = path
+    while not current.exists() and not current.is_symlink():
+        missing.append(current)
+        if current.parent == current:
+            break
+        current = current.parent
+    return missing
+
+
+def _cache_check(config: CacheConfig | None) -> DoctorCheck:
+    from .cleaner import Cue
+    from .metadata import VideoMetadata
+    from .service import CleanedTranscript
+    from .sponsorblock import SponsorBlockLookup
+    from .transcript_cache import TranscriptCache
+
+    selected = config or CacheConfig()
+    if not selected.enabled:
+        return DoctorCheck("Cache", "ok", "disabled")
+    probe_path: Path | None = None
+    missing: list[Path] = []
+    try:
+        base = TranscriptCache(**asdict(selected)).path
+        directory = base.parent
+        missing = _missing_ancestors(directory)
+        probe_path = directory / f".yt-transcript-doctor-{os.urandom(8).hex()}.db"
+        key = "0" * 64
+        lookup = SponsorBlockLookup(False, "disabled")
+        source = CleanedTranscript(
+            "probe",
+            VideoMetadata(
+                "https://www.youtube.com/watch?v=abcdefghijk",
+                "abcdefghijk",
+                sponsorblock=lookup,
+            ),
+            "en",
+            False,
+            (Cue(0, 1000, "probe"),),
+        )
+        cache = TranscriptCache(
+            probe_path,
+            ttl_hours=selected.ttl_hours,
+            max_size_mb=selected.max_size_mb,
+            enabled=True,
+        )
+        outcome = cache.retain(key, source)
+        if outcome.failure is not None or outcome.snapshot_id is None:
+            return DoctorCheck("Cache", "error", "storage unavailable")
+        restored = cache.get_exact(key, outcome.snapshot_id)
+        if (
+            type(restored) is not CleanedTranscript
+            or restored.body != source.body
+            or restored.language != source.language
+            or restored.metadata != source.metadata
+            or restored.fragments != source.fragments
+        ):
+            return DoctorCheck("Cache", "error", "snapshot roundtrip failed")
+        connection = sqlite3.connect(probe_path)
+        try:
+            row = connection.execute(
+                "SELECT typeof(payload) FROM snapshots WHERE cache_key = ?", (key,)
+            ).fetchone()
+        finally:
+            connection.close()
+        if row != ("blob",):
+            return DoctorCheck("Cache", "error", "snapshot storage failed")
+        return DoctorCheck("Cache", "ok", "roundtrip verified")
+    except Exception:
+        return DoctorCheck("Cache", "error", "storage unavailable")
+    finally:
+        if probe_path is not None:
+            for suffix in ("", "-journal", "-wal", "-shm"):
+                path = Path(str(probe_path) + suffix)
+                try:
+                    if path.exists() or path.is_symlink():
+                        path.unlink()
+                except OSError:
+                    pass
+        for path in missing:
+            try:
+                path.rmdir()
+            except OSError:
+                pass
+
+
 def run_doctor(
     *,
     include_pi: bool = True,
     include_mcp: bool = False,
     provider: str = "pi",
     model: str | None = None,
+    cache: CacheConfig | None = None,
 ) -> DoctorReport:
     checks = [
         DoctorCheck(
@@ -107,6 +199,7 @@ def run_doctor(
         checks.append(
             DoctorCheck("EJS requirement", "error", "required package is missing")
         )
+    checks.append(_cache_check(cache))
     checks.append(_tool("deno", (2, 3, 0), []))
     if include_pi:
         flags = [

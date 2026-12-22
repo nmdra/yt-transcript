@@ -484,6 +484,25 @@ def test_json_doctor_is_one_document(monkeypatch, capsys):
     assert captured.err == ""
 
 
+def test_doctor_passes_loaded_cache_config(monkeypatch, tmp_path, capsys):
+    from yt_transcript import doctor
+
+    config_file = tmp_path / "config.toml"
+    custom = tmp_path / "private" / "custom.db"
+    config_file.write_text(f'[cache]\npath = "{custom}"\n')
+    seen = []
+
+    def run_doctor(**kwargs):
+        seen.append(kwargs)
+        return doctor.DoctorReport((doctor.DoctorCheck("Cache", "ok", "disabled"),))
+
+    monkeypatch.setattr(doctor, "run_doctor", run_doctor)
+    assert main(["--doctor", "--config", str(config_file)]) == 0
+    captured = capsys.readouterr()
+    assert "Cache: ok: disabled" in captured.out
+    assert seen[0]["cache"].path == str(custom)
+
+
 def test_json_preview_is_one_document_without_transcript_text(pipeline, capsys):
     assert main([URL, "--no-config", "--preview", "--json"]) == 0
     captured = capsys.readouterr()

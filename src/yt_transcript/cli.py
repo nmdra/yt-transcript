@@ -459,6 +459,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 include_pi=doctor_config.provider == "pi",
                 provider=doctor_config.provider,
                 model=doctor_config.model,
+                cache=doctor_config.cache,
             )
             if args.json:
                 from .json_output import doctor_document, serialize

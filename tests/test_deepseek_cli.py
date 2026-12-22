@@ -243,8 +243,15 @@ def test_doctor_cli_is_offline(monkeypatch, capsys):
         )
         == 0
     )
+    from yt_transcript.config import CacheConfig
+
     assert seen == [
-        {"include_pi": False, "provider": "deepseek", "model": "deepseek-flash"}
+        {
+            "include_pi": False,
+            "provider": "deepseek",
+            "model": "deepseek-flash",
+            "cache": CacheConfig(),
+        }
     ]
     assert "not verified" in capsys.readouterr().out
 
