@@ -13,24 +13,32 @@ The server speaks stdio only and keeps every transcript operation in a separate 
 |---|---|---|
 | `get_transcript` | Only for `output_format="markdown"` | Full transcript with chapter or timestamp context |
 | `get_video_info` | No | Metadata and caption provenance |
-| `list_caption_tracks` | No | Every caption track with language, source, and translation status |
+| `list_caption_tracks` | No | Curated caption tracks with normalized language, source, and translation status |
 | `get_transcript_segment` | No | Cues intersecting a range of at most 15 minutes |
 | `search_transcript` | No | Literal phrase search with timestamps |
 | `get_transcript_page` | No | Bounded pages from a stable snapshot |
 | `get_transcript_batch` | No | Plain-text captions for 1-10 videos in one call |
 
 Every retrieval tool accepts an optional `language` tag.
-Set `language = "auto"` in `[captions].language` to choose from the tracks the server reports.
+The server validates tags strictly and reports a normalized BCP-47 `caption_language` even when YouTube's raw track key is opaque, such as `en-7jQRn4PZiBI`.
+The raw key remains internal and is used only to download the selected track.
+Native tracks rank before translated tracks, and a region or script request falls back only to the strict primary tag or its `-orig` track.
+
+Set `language = "auto"` in `[captions].language` to choose from a curated listing of native tracks.
+`list_caption_tracks` returns normalized languages and hides translated tracks when any native track exists; pass `include_translated=true` to include them.
+When no native track exists, the listing still returns one best translated entry per language.
+A client never sends `auto` to the worker; the server resolves a concrete validated tag before retrieval.
 The CLI rejects `auto` because it has no prompt channel.
+See [caption selection and cleanup](behavior.md#caption-selection-and-cleanup) for normalization and ranking details.
 
 ## Skills
 
 The server publishes four Agent Skills over MCP:
 
 - `youtube-video-notes`: summary, explanation, and retrieval procedure
-- `chaptered-summary`: one section per supplied chapter
-- `timestamped-lecture-notes`: study notes with timestamp links
-- `obsidian-video-note`: Obsidian Flavored Markdown note structure
+- `chaptered-summary`: one section per supplied chapter, or reconstructed caption topics when chapters are unavailable
+- `timestamped-lecture-notes`: study notes with optional timestamp links
+- `obsidian-video-note`: Obsidian Flavored Markdown note structure with compact and timestamp-link preferences
 
 A client must enable the Skills extension to list them; plain MCP clients still see the tool set.
 Skill files are package data, so they are available in a wheel install.
@@ -45,9 +53,11 @@ Inside a background task, progress is recorded on the task instead.
 
 ## Elicitation
 
-With `language = "auto"`, the server asks the client to choose a caption track when a video has more than one.
+With `language = "auto"`, the server asks the client to choose a caption track when the curated listing has more than one choice.
+The listing is native-first, normalized, and deduplicates `-orig` aliases for the prompt.
 The server uses `ctx.elicit()` on handshake-era connections and the multi-round guard on 2026-07-28 connections.
-If the client cannot answer, the tool returns `CAPTION_TRACK_REQUIRED` with the ranked language tags, so the caller can retry with a concrete `language`.
+A single elicitation form includes only a small ranked set of choices.
+If the client cannot answer or the choice set exceeds that bound, the tool returns `CAPTION_TRACK_REQUIRED` with a bounded hint and points to `list_caption_tracks` for more choices, so the caller can retry with a concrete `language`.
 
 `get_transcript_batch` asks for confirmation above three videos, unless the caller passes `confirm=true`.
 If the client cannot answer, the call returns `MCP_CONFIRMATION_REQUIRED`.
@@ -440,6 +450,7 @@ Initialization and discovery remain network-free.
 
 ```text
 get_video_info(url: str)
+list_caption_tracks(url: str, include_translated: bool = False)
 get_transcript_segment(url: str, start_seconds: float, end_seconds: float,
                        mode: Literal["filtered", "full"] = "filtered")
 search_transcript(url: str, query: str,
@@ -451,12 +462,14 @@ get_transcript_page(url: str, cursor: str | None = None, max_chars: int = 12000,
 | Tool | Exact result fields | Behavior |
 |---|---|---|
 | `get_video_info` | `metadata` | Complete existing metadata mapping, using filtered policy |
+| `list_caption_tracks` | `video_id, tracks` | Curated normalized tracks; native-only by default when native tracks exist; `include_translated=true` includes translations |
 | `get_transcript_segment` | `video_id, mode, cues` | Original cues intersecting the requested time range |
 | `search_transcript` | `video_id, query, matches` | Literal, case-insensitive search with normalized whitespace |
 | `get_transcript_page` | `video_id, document, has_more, next_cursor` | Whole timestamped cues from one stored snapshot |
 
-A cold metadata request also fetches captions.
+A cold metadata request also fetches captions for caption provenance.
 That request can fail when the requested language has no usable caption track.
+Metadata-only extraction without captions is not implemented yet.
 The response metadata includes the same description, provenance, attribution, and filtering receipts as `get_transcript`.
 
 Segments allow finite, nonnegative times with start less than end and an interval of at most 900 seconds.
@@ -506,10 +519,12 @@ A page result can have this form:
 Use the returned cursor unchanged for the next request, with the same URL, mode, and server policy.
 The cursor above is only an example. It is not valid input.
 A final page has `has_more=false` and `next_cursor=null`.
-Malformed or mismatched cursors return `CACHE_CURSOR_INVALID`.
-Expired, evicted, replaced, corrupt, or unreadable snapshots return `CACHE_CURSOR_EXPIRED`.
+Malformed or mismatched cursors return `CACHE_CURSOR_INVALID` with a hint to verify the same URL, mode, and language and restart once from `cursor=null`; if it still fails, use plain text.
+Expired, evicted, replaced, corrupt, or unreadable snapshots return `CACHE_CURSOR_EXPIRED` with a hint to retry from the first page or use plain text.
 Continuation never fetches new captions.
 The cursor is for stable paging, not authentication.
+If snapshot retention fails, `get_transcript_page` returns `CACHE_UNAVAILABLE` with a static hint recommending `get_transcript(mode="full", output_format="plain_text")`; storage faults also mention checking cache settings or running `--doctor`.
+Ordinary transcript retrieval remains fail-open when cache writes fail.
 
 Invalid segment ranges return `SEGMENT_RANGE_INVALID`.
 Invalid search queries or result bounds return `SEARCH_QUERY_INVALID`.
@@ -522,6 +537,9 @@ In version 1.2.0, the CLI and MCP share one SQLite cache with one `[cache]` poli
 The cache stores source cues, original timestamps, complete metadata, caption provenance, and SponsorBlock lookup data.
 The cache does not store model-generated Markdown or credentials.
 A snapshot is reusable only if the video, the requested language, the mode, and the resolved SponsorBlock policy match.
+Language matching accepts the exact normalized tag, a target-prefixed variant, or the strict primary-tag/`-orig` fallback when the request has a region or script subtag.
+A request for `en-US` can reuse an `en` or `en-orig` snapshot, and a request for `zh-Hant` or `pt-BR` can reuse its primary-tag snapshot, but sibling variants never match.
+Snapshots are disposable; a payload version bump causes a one-time refetch, and a cache write failure is reported as a safe paging error rather than embedded in metadata or snapshot payloads.
 
 Default settings:
 

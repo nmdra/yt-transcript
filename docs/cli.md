@@ -145,9 +145,11 @@ The 200,000-character maximum does not increase token allowances, byte limits, o
 
 `--language` selects one caption language for one run. The CLI rejects `auto`; use the MCP server to choose a track interactively.
 `captions.language` sets the default for the CLI and for MCP.
-The wrapper always prefers a native track.
+The wrapper always prefers a native track and ranks it before translated tracks.
 If only a YouTube-provided translated track exists, the wrapper uses that track.
 The wrapper then reports the translation in verbose output, in file metadata, and in JSON.
+Track matching uses a normalized BCP-47 language, so an opaque YouTube key such as `en-7jQRn4PZiBI` is reported as `en` while the raw key remains internal for download.
+Valid tags such as `zh-Hans`, `pt-PT`, and `yue` are preserved.
 If a region or script tag has no track, the wrapper falls back to the primary subtag only.
 Therefore, `--language en-US` accepts `en` and never accepts `en-GB`.
 The wrapper never translates locally.
@@ -373,7 +375,9 @@ yt-transcript URL --no-config --raw -o transcript.txt --no-clobber
 
 Doctor is local and loads the selected wrapper TOML.
 To skip this file, use --no-config.
-Doctor reports Python, package versions, EJS compatibility, Deno, and selected-backend readiness without network requests.
+Doctor reports Python, package versions, EJS compatibility, cache storage, Deno, and selected-backend readiness without network requests.
+The cache check reports `ok`/`disabled` when caching is off.
+When caching is enabled, it writes a temporary owner-only SQLite probe, verifies a minimal snapshot roundtrip, removes the probe files, and reports only `ok` or a safe `error` detail without cache paths or exception text.
 Doctor accepts --provider, --model, --config, and --no-config.
 For OpenRouter and DeepSeek, doctor checks that an API key and model are present.
 Doctor does not check provider authentication.

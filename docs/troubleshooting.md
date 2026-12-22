@@ -4,6 +4,7 @@
 
 Start with `yt-transcript --doctor`.
 Doctor checks local readiness.
+When the cache is enabled, doctor also checks cache storage with a temporary owner-only SQLite snapshot roundtrip and cleans it up.
 Doctor does not fetch captions or call a model.
 
 ## Errors and recovery
@@ -16,6 +17,10 @@ Verbose mode uses only diagnostic fields from the allowlist.
 | `INVALID_URL`, `CONFIG_INVALID` | Correct the input or use `--no-config`. |
 | `RUNTIME_MISSING`, `RUNTIME_INCOMPATIBLE` | Install compatible Deno/EJS components. Run doctor. |
 | `NO_CAPTIONS`, `NO_VTT` | Extraction found no track for the requested language, or it found tracks for that language without a VTT format. This does not prove that the video has no captions in that language. Check the requested language, permitted access, and supported runtime setup. The codes `NO_ENGLISH_CAPTIONS` and `NO_ENGLISH_VTT` are deprecated aliases. Version 1.2.0 no longer emits them. |
+| `CAPTION_TRACK_REQUIRED` | Call `list_caption_tracks` and retry with a concrete normalized language tag. Use `include_translated=true` only when a translated track is wanted. |
+| `CACHE_UNAVAILABLE` | Use `get_transcript(mode="full", output_format="plain_text")` with the same language. If the hint mentions storage, check cache settings and run `yt-transcript --doctor`. |
+| `CACHE_CURSOR_INVALID` | Verify the same URL, mode, and language, then restart paging once from `cursor=null`. If it still fails, use plain-text retrieval. |
+| `CACHE_CURSOR_EXPIRED` | The snapshot was evicted or replaced. Retry from the first page or use plain-text retrieval. |
 | `YOUTUBE_ACCESS_LIMITED` | Check permitted browser access. Access restrictions can cause extraction to omit captions. |
 | `VIDEO_UNAVAILABLE`, `AUTH_REQUIRED`, `AGE_RESTRICTED`, `GEO_RESTRICTED` | Check permitted browser/account access. The tool provides no bypass. |
 | `REMOTE_RATE_LIMITED`, `NETWORK_FAILED` | Wait or check the network/certificates. Keep TLS verification enabled. |
@@ -147,6 +152,7 @@ A manual retry can cause new charges.
 
 A new CLI or MCP request can reuse a valid source snapshot from the shared cache.
 The snapshot must match the video, the requested language, the mode, and the SponsorBlock policy.
+Language matching also accepts a target-prefixed variant or the strict primary-tag/`-orig` fallback for a region or script request, such as `en-US` reusing `en` or `en-orig`.
 The request fetches the captions again if the cache is disabled or unavailable.
 It also fetches the captions again if no valid matching snapshot remains, including after expiry or eviction.
 The wrapper does not cache a failed effective SponsorBlock lookup for reuse.

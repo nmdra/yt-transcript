@@ -321,7 +321,10 @@ The wrapper does not guess a date.
 
 Duration preserves zero and fractional seconds.
 Missing or invalid optional values become `null`.
-Caption language keeps the selected key exactly.
+Caption language is the selected track's normalized BCP-47 tag.
+Valid tags such as `en`, `en-orig`, `en-US`, `zh-Hans`, `pt-PT`, and `yue` are preserved.
+When YouTube uses an opaque track key such as `en-7jQRn4PZiBI`, the language is normalized to `en`.
+Raw upstream track keys remain internal and are used only to download the selected track.
 
 Caption source is `manual` or `automatic`.
 `caption_translated` reports whether YouTube translated the selected track.
@@ -364,25 +367,37 @@ Raw VTT receives no header or byte changes.
 
 ## Caption selection and cleanup
 
-The wrapper selects one track with VTT formats for the requested language `L`. It uses this order:
+The wrapper selects one track with VTT formats for the requested language `L`.
+It first derives a normalized BCP-47 language for each track in this order:
 
-1. Manual `L`
-2. Other manual `L-` keys, in lexical order
-3. Automatic `L-orig`, then other `L-` keys that end in `-orig`
-4. Automatic `L`
-5. Other automatic `L-` keys, in lexical order
+1. A valid `tlang` URL query parameter, which identifies a translated track's rendered language.
+2. The raw track key when it is already a valid BCP-47 tag.
+3. A valid `lang` URL query parameter, which usually carries the source language.
+4. The longest valid whole hyphen prefix of the raw key.
+5. For an explicitly requested track only, the validated requested language as a last resort.
 
-Track matching ignores case. It keeps the original key.
-`L` comes from `--language` or from `[captions].language`. The default is `en`.
+Listings omit tracks whose language cannot be derived.
+Normalization never relaxes `validate_language_tag`, collapses a valid region or script tag, or uses a fixed list of language subtags.
+
+Selection matches normalized track languages against `L`, ignoring case, and ranks them in this order:
+
+1. Manual native `L`
+2. Manual native `L-` variants, in lexical order
+3. Automatic native `L-orig`, then other automatic native `*-orig` tracks
+4. Automatic native `L`
+5. Automatic native `L-` variants, in lexical order
+6. Translated tracks, with manual before automatic and lexical order within each group
+
 Every native track ranks above every translated track.
 If no native track exists, the wrapper uses a YouTube-provided translated track.
+`L` comes from `--language` or from `[captions].language`. The default is `en`.
+The wrapper downloads by the original raw track key and reports the normalized language in file metadata, MCP results, and verbose output.
+The wrapper reports whether the selected track is a YouTube translation.
 If a request carries a region or script subtag and finds no track, the wrapper retries the primary subtag only.
-The fallback accepts only the exact primary key and its `-orig` marker.
+The fallback accepts only the exact normalized primary tag and its `-orig` marker.
 The fallback never substitutes a different variant.
 Therefore, `zh-Hant` never returns `zh-Hans`, and `pt-BR` never returns `pt-PT`.
 Likewise, `en-US` reaches `en` or `en-orig`, and `pt-BR` reaches `pt` or `pt-orig`.
-The wrapper reports the selected key in file metadata and in verbose output.
-The wrapper reports whether the selected track is a YouTube translation.
 The wrapper reads the `tlang` query parameter on the format URL of the selected track.
 `caption_translated` is `true` for a translation.
 It is `false` when the track URL is usable and has no `tlang` parameter, and `null` when no usable URL exists.
@@ -437,6 +452,11 @@ The cache stores only source data.
 The CLI and MCP use the same cache, the same default database, and the same `[cache]` policy.
 The CLI and MCP therefore reuse the same snapshots.
 The wrapper reuses a snapshot only if the video, the requested language, the mode, and the resolved SponsorBlock policy match.
+Language matching accepts an exact normalized tag, a target-prefixed variant, or the strict primary-tag/`-orig` fallback when the request carries a region or script subtag.
+It rejects sibling variants such as `zh-Hans` for a `zh-Hant` request and `pt-PT` for a `pt-BR` request.
+Snapshot payloads are disposable and use a versioned schema; a version change causes a one-time refetch.
+Cache write failures remain fail-open for ordinary transcript retrieval.
+Paging requires snapshot retention and reports a safe `CACHE_UNAVAILABLE` hint when retention fails.
 `--no-cache` disables reuse for one CLI run.
 `--cache` enables reuse for one CLI run, even if the configured policy disables it.
 See [MCP retrieval tools](mcp.md#retrieval-tools) and [cache privacy and limits](mcp.md#local-source-cache).

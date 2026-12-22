@@ -15,7 +15,7 @@ The tool uses only captions. It does not download audio or video. It does not re
 - **Agent retrieval:** video metadata, caption track listing, time-range excerpts, transcript search, and stable pagination
 - **Skills over MCP:** four transcript playbooks for summaries, chapters, lecture notes, and Obsidian notes
 - **Background work:** task-capable transcripts and bounded multi-video batches with per-video results
-- **Language selection:** `--language` or `[captions].language`; native tracks rank first, and the tool reports every translation it uses. MCP `auto` asks the client to choose from the reported tracks
+- **Language selection:** `--language` or `[captions].language`; native tracks rank first, languages are normalized for metadata, and the tool reports every translation it uses. MCP `list_caption_tracks` returns curated native tracks by default, `include_translated=true` opts into translations, and MCP `auto` asks the client to choose from bounded curated tracks
 - **Machine-readable output:** `--json` for doctor, preview, transcript, and error output
 - **Local source cache:** the CLI and MCP share private caption snapshots; snapshots expire after 24 hours by default
 - **Provider choice:** Pi by default, or direct OpenRouter and DeepSeek APIs
@@ -114,6 +114,7 @@ Plain text preserves chapters or timestamp context. Request `output_format="mark
 | --- | --- |
 | `get_transcript` | Get the complete transcript as plain text or explicit Markdown |
 | `get_video_info` | Get video metadata |
+| `list_caption_tracks` | List curated caption tracks and their translation status |
 | `get_transcript_segment` | Get original cues for a time range |
 | `search_transcript` | Find words or phrases with timestamp links |
 | `get_transcript_page` | Read a stored transcript in pages |

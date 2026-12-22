@@ -7,6 +7,25 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- Add `include_translated` to `list_caption_tracks` so callers can opt into translated tracks while the default listing stays curated and native-first
+- Add a temporary owner-only SQLite snapshot roundtrip check to `--doctor` for enabled caches, with safe statuses and cleanup
+
+### Changed
+
+- Normalize caption languages to strict BCP-47 tags, preserving valid region, script, and variant tags while keeping opaque upstream track keys internal for download selection
+- Curate `list_caption_tracks` and MCP `language="auto"` choices to native tracks first, deduplicate normalized languages and `-orig` aliases, and bound elicitation choices with a safe `CAPTION_TRACK_REQUIRED` hint
+- Update packaged skills with a self-contained paging fallback, reconstructed topics when YouTube supplies no chapters, compact note and timestamp-link preferences, accurate metadata wording, and manual-caption ASR caution
+- Bump the disposable source-caption snapshot payload version so older snapshots refetch once
+
+### Fixed
+
+- Fix caption selection, metadata, and cache matching for malformed raw track keys and strict region/script fallback requests such as `en-US` to `en-orig`, `zh-Hant` to `zh`, and `pt-BR` to `pt`
+- Report cache retention failures as a safe `CACHE_UNAVAILABLE` hint with plain-text fallback for paging while keeping ordinary transcript retrieval fail-open
+- Add static recovery hints for `CACHE_CURSOR_INVALID`, `CACHE_CURSOR_EXPIRED`, and `CACHE_UNAVAILABLE` and preserve them through worker errors
+- Clarify tool descriptions and docs for cold `get_video_info` caption fetches, curated track listing, cache dependency, and doctor cache checks
+
 ## [1.4.2] - 2026-12-21
 
 ### Changed
