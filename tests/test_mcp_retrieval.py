@@ -494,7 +494,7 @@ def test_ordinary_cache_faults_fall_back_but_pages_require_storage(
         raise OSError("private database detail")
 
     monkeypatch.setattr(tmp_cache, "get", fail)
-    monkeypatch.setattr(tmp_cache, "put", fail)
+    monkeypatch.setattr(tmp_cache, "retain", fail)
     service.get_video_info(URL, cache=tmp_cache)
     service.search_transcript(URL, "alpha", cache=tmp_cache)
     monkeypatch.setattr(tmp_cache, "get_exact", fail)
@@ -502,6 +502,9 @@ def test_ordinary_cache_faults_fall_back_but_pages_require_storage(
         "CACHE_UNAVAILABLE", service.get_transcript_page, URL, cache=tmp_cache
     )
     assert "private" not in info.message
+    assert info.hint is not None
+    assert 'output_format="plain_text"' in info.hint
+    assert "--doctor" in info.hint
     assert len(calls) == 3
 
 
@@ -521,7 +524,9 @@ def test_failed_effective_filtering_is_not_cached(synthetic, tmp_cache, monkeypa
 
     writes = []
     monkeypatch.setattr(service, "fetch_clean_transcript", failed)
-    monkeypatch.setattr(tmp_cache, "put", lambda *args: writes.append(args))
+    monkeypatch.setattr(
+        tmp_cache, "retain", lambda key, cleaned: writes.append((key, cleaned))
+    )
     service.get_cached_snapshot(URL, cache=tmp_cache)
     assert_error("CACHE_UNAVAILABLE", service.get_transcript_page, URL, cache=tmp_cache)
     assert len(calls) == 2
@@ -737,3 +742,116 @@ def test_common_query_keeps_earliest_bounded_ranges(monkeypatch):
     )
     assert len(result["matches"]) == 2
     assert [m["start_seconds"] for m in result["matches"]] == [0.0, 1.0]
+
+
+@pytest.mark.parametrize(
+    "requested,cached_language",
+    [
+        ("en-US", "en-orig"),
+        ("zh-Hant", "zh"),
+        ("pt-BR", "pt"),
+        ("pt-PT", "pt-PT"),
+    ],
+)
+def test_paging_primary_fallback_roundtrips_in_one_extraction(
+    tmp_path, monkeypatch, requested, cached_language
+):
+    calls = []
+    cues = tuple(
+        Cue(index * 1000, index * 1000 + 900, f"line {index} " + "x" * 300)
+        for index in range(6)
+    )
+    metadata = VideoMetadata(
+        URL,
+        "abcdefghijk",
+        sponsorblock=SponsorBlockLookup(enabled=False, status="disabled"),
+    )
+
+    def fetch(url, *, sponsorblock=None, language="en"):
+        calls.append(language)
+        return service.CleanedTranscript(
+            " ".join(cue.text for cue in cues),
+            metadata,
+            cached_language,
+            False,
+            cues,
+        )
+
+    monkeypatch.setattr(service, "fetch_clean_transcript", fetch)
+    cache = TranscriptCache(tmp_path / "cache" / "transcripts.db")
+    lines = []
+    cursor = None
+    while True:
+        page = service.get_transcript_page(
+            URL,
+            cursor,
+            max_chars=1000,
+            mode="full",
+            cache=cache,
+            language=requested,
+        )
+        assert len(page["document"]) <= 1000
+        lines.extend(page["document"].splitlines())
+        if not page["has_more"]:
+            break
+        cursor = page["next_cursor"]
+    assert calls == [requested]
+    assert len(lines) == len(cues)
+
+
+def test_retention_failure_is_fail_open_and_pages_have_safe_hint(
+    synthetic, tmp_cache, monkeypatch
+):
+    from yt_transcript.transcript_cache import RetainOutcome
+
+    _, calls = synthetic
+    monkeypatch.setattr(
+        tmp_cache,
+        "retain",
+        lambda key, cleaned: RetainOutcome(None, "storage"),
+    )
+    info = service.get_video_info(URL, cache=tmp_cache)
+    assert info["metadata"]["caption_language"] == "en"
+    error = assert_error(
+        "CACHE_UNAVAILABLE", service.get_transcript_page, URL, cache=tmp_cache
+    )
+    assert error.hint is not None
+    assert 'output_format="plain_text"' in error.hint
+    assert "cache settings" in error.hint and "--doctor" in error.hint
+    assert "private" not in error.message + error.hint
+    assert len(calls) == 2
+
+    uses = []
+
+    def retain(key, cleaned):
+        uses.append((key, cleaned))
+        return (None, "unusable_snapshot")
+
+    monkeypatch.setattr(tmp_cache, "retain", retain)
+    error = assert_error(
+        "CACHE_UNAVAILABLE", service.get_transcript_page, URL, cache=tmp_cache
+    )
+    assert error.hint is not None
+    assert 'output_format="plain_text"' in error.hint
+    assert "--doctor" not in error.hint
+    assert uses
+
+
+def test_cursor_errors_include_safe_recovery_hints(tmp_cache):
+    invalid = assert_error(
+        "CACHE_CURSOR_INVALID", service.validate_page_request, "!", 1000
+    )
+    assert invalid.hint is not None
+    assert "cursor=null" in invalid.hint and "plain text" in invalid.hint
+    policy = SponsorBlockConfig(enabled=False)
+    key = make_cache_key(URL, "filtered", policy)
+    expired = assert_error(
+        "CACHE_CURSOR_EXPIRED",
+        service.get_transcript_page,
+        URL,
+        cursor_text(cache_key=key),
+        cache=tmp_cache,
+        sponsorblock=policy,
+    )
+    assert expired.hint is not None
+    assert "first page" in expired.hint and "plain text" in expired.hint

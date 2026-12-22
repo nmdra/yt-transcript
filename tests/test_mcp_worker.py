@@ -639,15 +639,15 @@ def test_dispatch_list_caption_tracks(monkeypatch):
 
     captured = []
 
-    def tracks(url):
-        captured.append(url)
+    def tracks(url, *, include_translated=False):
+        captured.append((url, include_translated))
         return {"video_id": "abcdefghijk", "tracks": []}
 
     monkeypatch.setattr(service, "list_caption_tracks", tracks)
     request = _language_request()
     request["operation"] = "list_caption_tracks"
     assert dispatch(validate_request(request))["video_id"] == "abcdefghijk"
-    assert captured == ["https://youtu.be/abcdefghijk"]
+    assert captured == [("https://youtu.be/abcdefghijk", False)]
 
 
 def test_dispatch_defaults_language_to_english(monkeypatch):
@@ -664,3 +664,25 @@ def test_dispatch_defaults_language_to_english(monkeypatch):
     dispatch(validate_request(_language_request()))
     dispatch(validate_request(_language_request(language="de")))
     assert captured == ["en", "de"]
+
+
+def test_dispatch_list_caption_tracks_include_translated_and_validation(monkeypatch):
+    from yt_transcript import service
+    from yt_transcript.mcp_worker import dispatch
+
+    captured = []
+
+    def tracks(url, *, include_translated=False):
+        captured.append((url, include_translated))
+        return {"video_id": "abcdefghijk", "tracks": []}
+
+    monkeypatch.setattr(service, "list_caption_tracks", tracks)
+    request = _language_request(include_translated=True)
+    request["operation"] = "list_caption_tracks"
+    dispatch(validate_request(request))
+    assert captured == [("https://youtu.be/abcdefghijk", True)]
+    with pytest.raises((ValueError, AppError)):
+        validate_request({**request, "include_translated": 1})
+    other = _language_request(include_translated=False)
+    with pytest.raises((ValueError, AppError)):
+        validate_request(other)

@@ -235,6 +235,7 @@ def test_failed_effective_lookup_rejected_on_read(cache):
         lambda d: d.update(v=True),
         lambda d: d.update(automatic=1),
         lambda d: d.update(language="12"),
+        lambda d: d.update(language="en-7jQRn4PZiBI"),
         lambda d: d.update(translated="yes"),
         lambda d: d.update(fragments=[]),
         lambda d: d["fragments"][0].update(extra=1),
@@ -611,10 +612,30 @@ def test_cache_key_is_language_scoped_and_english_stable():
     assert make_cache_key(URL, "filtered", policy, "fr") == french
 
 
-def test_previous_payload_version_is_a_miss(cache):
-    assert cache.put(KEY, cleaned())
-    rewrite(cache, lambda d: d.update(v=1))
-    assert cache.get(KEY) is None
+def test_previous_payload_versions_are_misses(cache):
+    assert VERSION == 3
+    for version in (1, 2):
+        assert cache.put(KEY, cleaned())
+        rewrite(cache, lambda d, value=version: d.update(v=value))
+        assert cache.get(KEY) is None
+
+
+def test_roundtrip_normalized_language_from_malformed_track(cache):
+    from caption_fixtures import synthetic_caption_info
+
+    from yt_transcript.language_tags import normalize_track_language
+
+    info = synthetic_caption_info()
+    raw = "en-7jQRn4PZiBI"
+    normalized = normalize_track_language(raw, info["subtitles"][raw])
+    assert normalized == "en"
+    source = replace(cleaned(), language=normalized, translated=False)
+    identity = cache.put(KEY, source)
+    restored = TranscriptCache(cache.path, clock=cache.clock).get_exact(KEY, identity)
+    assert restored is not None
+    assert restored.language == "en"
+    assert restored.mapping()["caption_language"] == "en"
+    assert restored.metadata == source.metadata
 
 
 def test_translation_provenance_survives_roundtrip(cache):
@@ -631,3 +652,58 @@ def test_cache_language_must_be_a_language_tag(cache):
     assert cache.put(KEY, cleaned())
     rewrite(cache, lambda d: d.update(language="12"))
     assert cache.get(KEY) is None
+
+
+def test_retain_reports_safe_outcomes(cache, tmp_path):
+    from yt_transcript.sponsorblock import SponsorBlockLookup
+
+    source = cleaned()
+    first = cache.retain(KEY, source)
+    assert first.snapshot_id == snapshot_id(source)
+    assert first.failure is None
+
+    disabled = TranscriptCache(tmp_path / "disabled" / "db", enabled=False)
+    assert disabled.retain(KEY, source) == (None, "disabled")
+
+    malformed = replace(source, language="en-7jQRn4PZiBI")
+    assert cache.retain("a" * 64, malformed) == (None, "unusable_snapshot")
+
+    from yt_transcript.cleaner import Cue
+
+    huge = replace(
+        source,
+        fragments=(Cue(0, 1, "x" * PAYLOAD_LIMIT),),
+        body="x" * PAYLOAD_LIMIT,
+    )
+    assert cache.retain("a" * 64, huge) == (None, "unusable_snapshot")
+
+    assert source.projection is not None
+    failed = replace(
+        source,
+        projection=replace(
+            source.projection,
+            lookup=SponsorBlockLookup(
+                True, "lookup_failed", reason_code="LOOKUP_FAILED"
+            ),
+        ),
+    )
+    assert cache.retain("a" * 64, failed) == (None, "unusable_snapshot")
+
+    broken = tmp_path / "not-a-directory"
+    broken.write_text("file")
+    unavailable = TranscriptCache(broken / "db")
+    assert unavailable.retain(KEY, source) == (None, "storage")
+    assert cache.put(KEY, source) == snapshot_id(source)
+
+
+def test_cache_write_failure_is_not_serialized(cache):
+    source = replace(cleaned(), cache_write_failure="storage")
+    identity = cache.put(KEY, source)
+    assert identity == snapshot_id(cleaned())
+    restored = cache.get_exact(KEY, identity)
+    assert restored is not None
+    assert restored.cache_write_failure is None
+    with sqlite3.connect(cache.path) as connection:
+        payload = connection.execute("SELECT payload FROM snapshots").fetchone()[0]
+    assert b"cache_write_failure" not in payload
+    assert source.mapping() == cleaned().mapping()

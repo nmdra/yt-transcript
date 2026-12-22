@@ -203,12 +203,21 @@ def test_list_caption_tracks_ranks_without_download(monkeypatch):
     monkeypatch.setattr(module, "YoutubeDL", FakeDL)
     listing = module.list_caption_tracks(f"https://youtu.be/{ID}")
     assert listing.video_id == ID
-    assert [(track.language, track.automatic) for track in listing.tracks] == [
-        ("en", False),
-        ("es", True),
-    ]
+    assert [
+        (track.language, track.automatic, track.translated) for track in listing.tracks
+    ] == [("en", False, False)]
+    translated = module.list_caption_tracks(
+        f"https://youtu.be/{ID}", include_translated=True
+    )
+    assert [
+        (track.language, track.automatic, track.translated)
+        for track in translated.tracks
+    ] == [("en", False, False), ("es", True, True)]
     canonical = f"https://www.youtube.com/watch?v={ID}"
-    assert calls == [(canonical, {"download": False, "process": False})]
+    assert calls == [
+        (canonical, {"download": False, "process": False}),
+        (canonical, {"download": False, "process": False}),
+    ]
 
 
 @pytest.fixture
@@ -532,3 +541,236 @@ def test_fallback_distinguishes_no_vtt_from_no_captions():
     with pytest.raises(TranscriptError) as exc:
         select_caption_track(info, "en-GB")
     assert exc.value.info.code == "NO_VTT"
+
+
+def test_normalize_track_language_order_and_derivation():
+    from yt_transcript.language_tags import normalize_track_language
+
+    def vtt(url=None):
+        item = {"ext": "vtt"}
+        if url is not None:
+            item["url"] = url
+        return [item]
+
+    # A valid tlang is authoritative for translated tracks, even over a valid key.
+    assert (
+        normalize_track_language("fr-en", vtt("https://x.test/a?tlang=fr&lang=en"))
+        == "fr"
+    )
+    assert normalize_track_language("en-en", vtt("https://x.test/a?tlang=en")) == "en"
+    # A valid raw key is preserved before lang or prefix derivation.
+    for tag in ("en", "en-orig", "en-US", "zh-Hans", "zh-Hant", "pt-PT", "yue"):
+        assert normalize_track_language(tag, vtt("https://x.test/a?lang=en")) == tag
+    # The lang query parameter recovers the source language.
+    assert (
+        normalize_track_language("en-7jQRn4PZiBI", vtt("https://x.test/a?lang=en"))
+        == "en"
+    )
+    assert (
+        normalize_track_language("zh-7jQRn4PZiBI", vtt("https://x.test/a?lang=zh-Hans"))
+        == "zh-Hans"
+    )
+    # The longest valid whole prefix is used without URL evidence.
+    assert normalize_track_language("en-7jQRn4PZiBI", vtt()) == "en"
+    assert normalize_track_language("zh-Hans-7jQRn4PZiBI", vtt()) == "zh-Hans"
+    assert normalize_track_language("pt-PT-7jQRn4PZiBI", vtt()) == "pt-PT"
+    # Malformed URLs and underivable keys never leak or guess.
+    assert normalize_track_language("en-7jQRn4PZiBI", vtt("http://[::1")) == "en"
+    assert normalize_track_language("a-7jQRn4PZiBI", vtt()) is None
+    assert normalize_track_language("a-7jQRn4PZiBI", vtt()) is None
+    assert normalize_track_language("a-7jQRn4PZiBI", vtt(), fallback="en") == "en"
+    assert normalize_track_language("a-7jQRn4PZiBI", vtt(), fallback="1x") is None
+
+
+def test_observed_manual_key_selects_normalized_language():
+    from caption_fixtures import synthetic_caption_info
+
+    info = synthetic_caption_info()
+    track = select_caption_track(info, "en")
+    assert track.key == "en-7jQRn4PZiBI"
+    assert track.language == "en"
+    assert track.automatic is False
+    assert track.translated is False
+    assert track.label == "English (manual)"
+    # Region requests fall back to normalized primary tags and en-orig.
+    assert select_caption_track(info, "en-US").key == "en-7jQRn4PZiBI"
+    without_manual = {"subtitles": {}, "automatic_captions": info["automatic_captions"]}
+    assert select_caption_track(without_manual, "en-US").language == "en-orig"
+
+
+def test_translated_tracks_rank_after_native_and_use_tlang():
+    from caption_fixtures import synthetic_caption_info
+
+    from yt_transcript.downloader import uses_translated_track
+
+    info = synthetic_caption_info()
+    only_auto = {"subtitles": {}, "automatic_captions": info["automatic_captions"]}
+    native = select_caption_track(only_auto, "en")
+    assert native.automatic is True
+    assert native.language == "en-orig"
+    assert native.translated is False
+    assert uses_translated_track(native.formats) is False
+    assert native.key == "en-orig"
+    translated = select_caption_track(info, "af")
+    assert translated.key == "af-en-7jQRn4PZiBI"
+    assert translated.language == "af"
+    assert translated.automatic is True
+    assert translated.translated is True
+    assert "tlang=af" in translated.formats[0]["url"]
+
+
+def test_curated_listing_deduplicates_and_hides_translations_by_default(monkeypatch):
+    from caption_fixtures import synthetic_caption_info
+
+    import yt_transcript.downloader as module
+
+    info = synthetic_caption_info(include_standard=True, include_translations=True)
+    info["subtitles"]["a-7jQRn4PZiBI"] = [{"ext": "vtt"}]
+    info["subtitles"]["en-7jQRn4PZiBI"] = [
+        {
+            "ext": "vtt",
+            "url": "https://example.test/captions/manual-en.vtt?lang=en",
+        }
+    ]
+
+    class FakeDL:
+        def __init__(self, params):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def extract_info(self, url, **kwargs):
+            return info
+
+    monkeypatch.setattr(module, "ensure_deno", lambda: None)
+    monkeypatch.setattr(module, "YoutubeDL", FakeDL)
+    default = module.list_caption_tracks(f"https://youtu.be/{ID}")
+    assert [
+        (track.language, track.automatic, track.translated) for track in default.tracks
+    ] == [
+        ("en", False, False),
+        ("en-US", False, False),
+        ("pt-PT", False, False),
+        ("yue", False, False),
+        ("zh-Hans", False, False),
+        ("zh-Hant", False, False),
+        ("en-orig", True, False),
+    ]
+    including = module.list_caption_tracks(
+        f"https://youtu.be/{ID}", include_translated=True
+    )
+    assert all(track.key != "a-7jQRn4PZiBI" for track in including.tracks)
+    assert ("af", True, True) in [
+        (track.language, track.automatic, track.translated)
+        for track in including.tracks
+    ]
+    assert all(track.language != "en-7jQRn4PZiBI" for track in including.tracks)
+    from typing import Any
+
+    bad: Any = 1
+    with pytest.raises(ValueError):
+        module.list_caption_tracks(f"https://youtu.be/{ID}", include_translated=bad)
+
+
+def test_translated_listing_is_used_when_no_native_track_exists(monkeypatch):
+    from caption_fixtures import synthetic_caption_info
+
+    import yt_transcript.downloader as module
+
+    info = synthetic_caption_info(include_translations=True)
+    info["subtitles"] = {}
+    info["automatic_captions"] = {
+        "af-en-7jQRn4PZiBI": info["automatic_captions"]["af-en-7jQRn4PZiBI"]
+    }
+
+    class FakeDL:
+        def __init__(self, params):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def extract_info(self, url, **kwargs):
+            return info
+
+    monkeypatch.setattr(module, "ensure_deno", lambda: None)
+    monkeypatch.setattr(module, "YoutubeDL", FakeDL)
+    listing = module.list_caption_tracks(f"https://youtu.be/{ID}")
+    assert [
+        (track.language, track.automatic, track.translated) for track in listing.tracks
+    ] == [("af", True, True)]
+
+
+def test_curated_listing_hundred_translations_keeps_only_native(monkeypatch):
+    import yt_transcript.downloader as module
+
+    automatic = {}
+    for tag in (
+        f"{first}{second}" for first in "abcdefghij" for second in "abcdefghij"
+    ):
+        automatic[f"{tag}-en-7jQRn4PZiBI"] = [
+            {
+                "ext": "vtt",
+                "url": f"https://example.test/{tag}.vtt?lang=en&tlang={tag}",
+            }
+        ]
+
+    class FakeDL:
+        def __init__(self, params):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def extract_info(self, url, **kwargs):
+            return {
+                "id": ID,
+                "subtitles": {
+                    "en-7jQRn4PZiBI": [
+                        {
+                            "ext": "vtt",
+                            "url": "https://example.test/en.vtt?lang=en",
+                        }
+                    ]
+                },
+                "automatic_captions": automatic,
+            }
+
+    monkeypatch.setattr(module, "ensure_deno", lambda: None)
+    monkeypatch.setattr(module, "YoutubeDL", FakeDL)
+    default = module.list_caption_tracks(f"https://youtu.be/{ID}")
+    assert [track.language for track in default.tracks] == ["en"]
+    including = module.list_caption_tracks(
+        f"https://youtu.be/{ID}", include_translated=True
+    )
+    assert len(including.tracks) == 101
+    assert including.tracks[0].language == "en"
+
+
+def test_download_uses_raw_key_and_returns_normalized_language(fake_download):
+    from caption_fixtures import synthetic_caption_info
+
+    from yt_transcript.downloader import download_caption_vtt
+
+    fake_download.info = synthetic_caption_info(include_translations=False)
+    fake_download.info["id"] = ID
+    result = download_caption_vtt(f"https://youtu.be/{ID}")
+    assert result.language == "en"
+    assert result.automatic is False
+    assert result.translated is False
+    import re
+
+    assert fake_download.params["subtitleslangs"] == [
+        "^" + re.escape("en-7jQRn4PZiBI") + "$"
+    ]
+    assert not fake_download.root.exists()

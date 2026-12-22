@@ -21,13 +21,17 @@ from .errors import (
     WarningCollector,
     classify_ytdlp_error,
 )
+from .language_tags import normalize_track_language, target_matches
 from .metadata import VideoMetadata, extract_video_metadata
 
 
 @dataclass(frozen=True)
 class CaptionTrack:
+    key: str
     language: str
     automatic: bool
+    translated: bool | None
+    label: str | None
     formats: tuple[dict[str, Any], ...]
 
 
@@ -87,45 +91,84 @@ def validate_youtube_url(url: str) -> str:
     return f"https://www.youtube.com/watch?v={video_id}"
 
 
+def _track_label(formats: tuple[dict[str, Any], ...]) -> str | None:
+    for item in formats:
+        label = item.get("name")
+        if isinstance(label, str) and label.strip():
+            return label
+    return None
+
+
 def _caption_candidates(
     info: Mapping[str, Any], target: str, *, strict: bool = False
-) -> tuple[list[tuple[int, str, str, CaptionTrack]], bool]:
-    """Rank tracks for a target language.
+) -> tuple[list[tuple[int, int, str, str, CaptionTrack]], bool]:
+    """Rank tracks for a target language using normalized track languages.
 
-    A normal scan accepts the target key and its region, script, or `-orig` extensions.
-    A strict scan accepts only the target key and its `-orig` marker, so a fallback never
+    A normal scan accepts the target tag and its region, script, or `-orig` extensions.
+    A strict scan accepts only the target tag and its `-orig` marker, so a fallback never
     substitutes a different variant, such as `zh-Hans` for a `zh-Hant` request.
     """
-    candidates = []
+    candidates: list[tuple[int, int, str, str, CaptionTrack]] = []
     matched = False
     for automatic, source in ((False, "subtitles"), (True, "automatic_captions")):
         tracks = info.get(source) or {}
+        if not isinstance(tracks, Mapping):
+            continue
         for language_key, formats in tracks.items():
-            key = language_key.lower()
-            if strict:
-                acceptable = key == target or key == target + "-orig"
-            else:
-                acceptable = key == target or key.startswith(target + "-")
-            if not acceptable:
+            if not isinstance(language_key, str) or not isinstance(
+                formats, list | tuple
+            ):
+                continue
+            translated = uses_translated_track(formats)
+            normalized = normalize_track_language(language_key, formats)
+            if normalized is None:
+                # Last-resort fallback applies only when the raw key itself matches
+                # an explicit request. Curated listings omit underivable tracks.
+                if target_matches(language_key, target, strict=strict):
+                    normalized = normalize_track_language(
+                        language_key, formats, fallback=target
+                    )
+                    if normalized is None:
+                        continue
+                else:
+                    continue
+            normalized_lower = normalized.lower()
+            if not target_matches(normalized_lower, target, strict=strict):
                 continue
             matched = True
-            vtt = tuple(
-                f for f in formats if isinstance(f, dict) and f.get("ext") == "vtt"
-            )
+            usable = tuple(f for f in formats if isinstance(f, dict))
+            vtt = tuple(f for f in usable if f.get("ext") == "vtt")
             if not vtt:
                 continue
-            if not automatic:
-                rank = 0 if key == target else 1
-            elif key == target + "-orig":
+            is_translated = translated is True
+            if is_translated:
+                rank = 6
+            elif not automatic:
+                rank = 0 if normalized_lower == target else 1
+            elif normalized_lower == target + "-orig":
                 rank = 2
-            elif key.endswith("-orig"):
+            elif normalized_lower.endswith("-orig"):
                 rank = 3
-            elif key == target:
+            elif normalized_lower == target:
                 rank = 4
             else:
                 rank = 5
+            track = CaptionTrack(
+                language_key,
+                normalized,
+                automatic,
+                translated,
+                _track_label(usable),
+                vtt,
+            )
             candidates.append(
-                (rank, key, language_key, CaptionTrack(language_key, automatic, vtt))
+                (
+                    rank,
+                    int(automatic) if rank == 6 else 0,
+                    normalized_lower,
+                    language_key,
+                    track,
+                )
             )
     return candidates, matched
 
@@ -135,8 +178,8 @@ def select_caption_track(info: Mapping[str, Any], language: str = "en") -> Capti
     candidates, matched = _caption_candidates(info, requested)
     if not candidates and "-" in requested:
         # A region or script request falls back to its primary subtag, and only to that
-        # exact tag. Asking for "en-US" reaches "en" or "en-orig" instead of failing, and
-        # asking for "zh-Hant" never returns "zh-Hans".
+        # exact normalized tag. Asking for "en-US" reaches "en" or "en-orig" instead of
+        # failing, and asking for "zh-Hant" never returns "zh-Hans".
         candidates, fallback_matched = _caption_candidates(
             info, requested.split("-", 1)[0], strict=True
         )
@@ -156,7 +199,7 @@ def select_caption_track(info: Mapping[str, Any], language: str = "en") -> Capti
                 "caption_select",
             )
         )
-    return min(candidates, key=lambda candidate: candidate[:3])[3]
+    return min(candidates, key=lambda candidate: candidate[:4])[4]
 
 
 def uses_translated_track(formats: object) -> bool | None:
@@ -297,8 +340,12 @@ def _reject_unsupported(info: Mapping[str, Any], phase: str) -> None:
         )
 
 
-def list_caption_tracks(url: str) -> CaptionTrackList:
-    """List every VTT-capable caption track without downloading captions."""
+def list_caption_tracks(
+    url: str, *, include_translated: bool = False
+) -> CaptionTrackList:
+    """List curated VTT-capable caption tracks without downloading captions."""
+    if type(include_translated) is not bool:
+        raise ValueError("Invalid translation listing option.")
     canonical = validate_youtube_url(url)
     video_id = canonical.split("v=", 1)[1]
     ensure_deno()
@@ -314,7 +361,7 @@ def list_caption_tracks(url: str) -> CaptionTrackList:
                     raise ValueError
                 _reject_unsupported(info, phase)
                 phase = "caption_select"
-                tracks = _unique_tracks(info)
+                tracks = _unique_tracks(info, include_translated=include_translated)
                 if not tracks and logger.access_limited:
                     raise TranscriptError(
                         ErrorInfo(
@@ -331,9 +378,11 @@ def list_caption_tracks(url: str) -> CaptionTrackList:
     return CaptionTrackList(video_id, tracks)
 
 
-def _unique_tracks(info: Mapping[str, Any]) -> tuple[CaptionTrack, ...]:
-    """Keep one track per language, preferring manual captions over automatic ones."""
-    found: dict[str, CaptionTrack] = {}
+def _unique_tracks(
+    info: Mapping[str, Any], *, include_translated: bool = False
+) -> tuple[CaptionTrack, ...]:
+    """Keep one curated track per normalized language and provenance."""
+    found: dict[str, tuple[tuple[bool, bool], CaptionTrack]] = {}
     for automatic, source in ((False, "subtitles"), (True, "automatic_captions")):
         tracks = info.get(source) or {}
         if not isinstance(tracks, Mapping):
@@ -343,13 +392,41 @@ def _unique_tracks(info: Mapping[str, Any]) -> tuple[CaptionTrack, ...]:
                 formats, list | tuple
             ):
                 continue
-            vtt = tuple(
-                f for f in formats if isinstance(f, dict) and f.get("ext") == "vtt"
+            usable = tuple(f for f in formats if isinstance(f, dict))
+            vtt = tuple(f for f in usable if f.get("ext") == "vtt")
+            if not vtt:
+                continue
+            normalized = normalize_track_language(language_key, formats)
+            if normalized is None:
+                continue
+            translated = uses_translated_track(formats)
+            track = CaptionTrack(
+                language_key,
+                normalized,
+                automatic,
+                translated,
+                _track_label(usable),
+                vtt,
             )
-            if vtt and language_key.lower() not in found:
-                found[language_key.lower()] = CaptionTrack(language_key, automatic, vtt)
+            preference = (translated is True, automatic)
+            key = normalized.lower()
+            current = found.get(key)
+            if current is None or preference < current[0]:
+                found[key] = (preference, track)
+    tracks = [entry[1] for entry in found.values()]
+    native = [track for track in tracks if track.translated is not True]
+    if not include_translated and native:
+        tracks = native
     return tuple(
-        sorted(found.values(), key=lambda t: (t.automatic, t.language.lower()))
+        sorted(
+            tracks,
+            key=lambda t: (
+                t.automatic,
+                t.translated is True,
+                t.language.lower(),
+                t.key,
+            ),
+        )
     )
 
 
@@ -405,22 +482,22 @@ def download_caption_vtt(
                 narrowed = dict(info)
                 narrowed.pop("chapters", None)
                 narrowed["subtitles"] = (
-                    {} if track.automatic else {track.language: list(track.formats)}
+                    {} if track.automatic else {track.key: list(track.formats)}
                 )
                 narrowed["automatic_captions"] = (
-                    {track.language: list(track.formats)} if track.automatic else {}
+                    {track.key: list(track.formats)} if track.automatic else {}
                 )
                 ydl.params.update(
                     writesubtitles=not track.automatic,
                     writeautomaticsub=track.automatic,
-                    subtitleslangs=["^" + re.escape(track.language) + "$"],
+                    subtitleslangs=["^" + re.escape(track.key) + "$"],
                 )
                 phase = "subtitle_download"
                 processed = ydl.process_ie_result(cast(Any, narrowed), download=True)
                 requested = processed.get("requested_subtitles") or {}
-                if set(requested) != {track.language}:
+                if set(requested) != {track.key}:
                     raise ValueError
-                selected = requested[track.language]
+                selected = requested[track.key]
                 path = Path(selected["filepath"])
                 resolved = path.resolve(strict=True)
                 if (
@@ -444,7 +521,7 @@ def download_caption_vtt(
                     track.language,
                     track.automatic,
                     metadata,
-                    uses_translated_track(track.formats),
+                    track.translated,
                 )
         except AppError:
             raise

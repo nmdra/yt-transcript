@@ -73,9 +73,15 @@ def test_list_caption_tracks_tool():
                 "video_id": "abcdefghijk",
                 "tracks": TRACKS,
             }
-        request = runner.requests[0]
-        assert request["operation"] == "list_caption_tracks"
-        assert request["language"] == "en"
+            translated = await client.call_tool(
+                "list_caption_tracks",
+                {"url": URL, "include_translated": True},
+            )
+            assert not translated.is_error
+        assert runner.requests[0]["operation"] == "list_caption_tracks"
+        assert runner.requests[0]["language"] == "en"
+        assert runner.requests[0]["include_translated"] is False
+        assert runner.requests[1]["include_translated"] is True
 
     asyncio.run(check())
 
@@ -152,5 +158,60 @@ def test_explicit_language_skips_the_list():
         request = runner.requests[0]
         assert request["operation"] == "get_transcript"
         assert request["language"] == "es"
+
+    asyncio.run(check())
+
+
+def test_auto_deduplicates_orig_alias_and_never_sends_auto():
+    async def check():
+        runner = Runner(
+            [{"language": "en-orig", "automatic": True, "translated": False}]
+        )
+        async with Client(create_server(auto_config(), runner=runner)) as client:
+            result = await client.call_tool("get_transcript", {"url": URL})
+            assert not result.is_error
+        assert [r["operation"] for r in runner.requests] == [
+            "list_caption_tracks",
+            "get_transcript",
+        ]
+        assert runner.requests[-1]["language"] == "en"
+        assert all(request["language"] != "auto" for request in runner.requests)
+
+    asyncio.run(check())
+
+
+def test_auto_bounds_elicitation_choices():
+    tracks = [
+        {"language": language, "automatic": False, "translated": False}
+        for language in (
+            "en",
+            "fr",
+            "de",
+            "es",
+            "it",
+            "pt",
+            "nl",
+            "pl",
+            "ru",
+            "ja",
+            "ko",
+            "zh",
+        )
+    ]
+
+    async def check():
+        runner = Runner(tracks)
+        async with Client(
+            create_server(auto_config(), runner=runner),
+            elicitation_handler=answer("es"),
+        ) as client:
+            result = await client.call_tool("get_transcript", {"url": URL})
+            assert result.is_error
+            text = text_content(result)
+            assert "CAPTION_TRACK_REQUIRED" in text
+            assert "list_caption_tracks for more choices" in text
+            assert "zh" not in text
+        assert [r["operation"] for r in runner.requests] == ["list_caption_tracks"]
+        assert all(request["language"] != "auto" for request in runner.requests)
 
     asyncio.run(check())

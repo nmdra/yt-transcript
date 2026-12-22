@@ -34,7 +34,6 @@ from .cleaner import Cue, clean_vtt_timed
 from .config import DeepSeekConfig, OpenRouterConfig
 from .downloader import (
     download_caption_vtt,
-    uses_translated_track,
     validate_youtube_url,
 )
 from .downloader import (
@@ -42,6 +41,7 @@ from .downloader import (
 )
 from .errors import ErrorInfo, TranscriptError
 from .json_tools import strict_json_loads
+from .language_tags import language_compatible
 from .mcp_policy import MCPFormattingPolicy, validate_formatting_policy
 from .metadata import VideoMetadata, format_transcript_file, metadata_mapping
 from .sponsorblock import (
@@ -355,6 +355,9 @@ class CleanedTranscript:
     raw_receipt: SponsorBlockRemovalReceipt = SponsorBlockRemovalReceipt()
     translated: bool | None = None
     cache_hit: bool | None = None
+    cache_write_failure: Literal["disabled", "unusable_snapshot", "storage"] | None = (
+        None
+    )
 
     @property
     def effective_body(self) -> str:
@@ -536,8 +539,32 @@ _RETRIEVAL_ERRORS = {
 }
 
 
-def _retrieval_error(code: str) -> TranscriptError:
-    return TranscriptError(ErrorInfo(code, _RETRIEVAL_ERRORS[code], phase="mcp_worker"))
+_PLAIN_FALLBACK_HINT = 'Use get_transcript(mode="full", output_format="plain_text") with the same language.'
+_CACHE_STORAGE_HINT = (
+    'Use get_transcript(mode="full", output_format="plain_text"); '
+    "check cache settings or run --doctor."
+)
+_RETRIEVAL_HINTS = {
+    "CACHE_CURSOR_INVALID": (
+        "Verify the same URL, mode, and language, then restart with cursor=null; "
+        "if it fails again, use plain text."
+    ),
+    "CACHE_CURSOR_EXPIRED": (
+        "The snapshot was evicted or replaced; retry from the first page or use plain text."
+    ),
+    "CACHE_UNAVAILABLE": _PLAIN_FALLBACK_HINT,
+}
+
+
+def _retrieval_error(code: str, hint: str | None = None) -> TranscriptError:
+    return TranscriptError(
+        ErrorInfo(
+            code,
+            _RETRIEVAL_ERRORS[code],
+            _RETRIEVAL_HINTS.get(code) if hint is None else hint,
+            "mcp_worker",
+        )
+    )
 
 
 def _resolved_policy(
@@ -565,12 +592,10 @@ def _matches_snapshot(
     language: str,
 ) -> bool:
     lookup = cleaned.metadata.sponsorblock
-    target = language.lower()
-    cached = cleaned.language.lower()
     return (
         cleaned.metadata.url == canonical
         and cleaned.metadata.video_id == canonical.rsplit("=", 1)[-1]
-        and (cached == target or cached.startswith(target + "-"))
+        and language_compatible(cleaned.language, language)
         and lookup.enabled == policy.enabled
         and sorted(lookup.categories) == sorted(policy.categories)
         and _cacheable(cleaned, policy)
@@ -604,9 +629,13 @@ def get_cached_snapshot(
     cleaned = fetch_clean_transcript(canonical, sponsorblock=policy, language=language)
     if cache is not None and key is not None and _cacheable(cleaned, policy):
         try:
-            cache.put(key, cleaned)
+            _snapshot, failure = cache.retain(key, cleaned)
         except Exception:
-            pass
+            failure = "storage"
+        if failure not in (None, "disabled", "unusable_snapshot", "storage"):
+            failure = "storage"
+        if failure is not None:
+            return replace(cleaned, cache_write_failure=failure)
     return cleaned
 
 
@@ -637,8 +666,10 @@ def _checked_result(operation: str, result: Any) -> Any:
     return result
 
 
-def list_caption_tracks(url: str) -> CaptionTracksResult:
-    listing = downloader_list_caption_tracks(url)
+def list_caption_tracks(
+    url: str, *, include_translated: bool = False
+) -> CaptionTracksResult:
+    listing = downloader_list_caption_tracks(url, include_translated=include_translated)
     return _checked_result(
         "list_caption_tracks",
         {
@@ -647,7 +678,7 @@ def list_caption_tracks(url: str) -> CaptionTracksResult:
                 {
                     "language": track.language,
                     "automatic": track.automatic,
-                    "translated": uses_translated_track(track.formats),
+                    "translated": track.translated,
                 }
                 for track in listing.tracks
             ],
@@ -898,6 +929,13 @@ def get_transcript_page(
         cleaned = get_cached_snapshot(
             canonical, mode, sponsorblock=policy, cache=cache, language=language
         )
+        if cleaned.cache_write_failure is not None:
+            hint = (
+                _CACHE_STORAGE_HINT
+                if cleaned.cache_write_failure == "storage"
+                else _PLAIN_FALLBACK_HINT
+            )
+            raise _retrieval_error("CACHE_UNAVAILABLE", hint)
         if not _cacheable(cleaned, policy):
             raise _retrieval_error("CACHE_UNAVAILABLE")
         try:

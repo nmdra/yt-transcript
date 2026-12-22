@@ -24,9 +24,14 @@ def validate_request(request: object) -> dict:
     if operation == "get_transcript":
         if "output_format" in request or "formatting" in request:
             fields |= {"output_format", "formatting"}
-    elif operation == "get_video_info" or operation == "list_caption_tracks":
+    elif operation == "get_video_info":
         if request.get("mode") != "filtered":
             raise ValueError
+    elif operation == "list_caption_tracks":
+        if request.get("mode") != "filtered":
+            raise ValueError
+        if "include_translated" in request:
+            fields.add("include_translated")
     elif operation == "get_transcript_segment":
         fields |= {"start_seconds", "end_seconds"}
     elif operation == "search_transcript":
@@ -43,6 +48,11 @@ def validate_request(request: object) -> dict:
         raise ValueError
     validate_cache_policy(request.get("cache", {}))
     validate_language_tag(request.get("language", "en"))
+    if (
+        "include_translated" in request
+        and type(request["include_translated"]) is not bool
+    ):
+        raise ValueError
     from .downloader import validate_youtube_url
 
     if not isinstance(request["url"], str):
@@ -109,7 +119,10 @@ def dispatch(request: dict) -> Mapping[str, Any]:
     if operation == "get_video_info":
         return service.get_video_info(request["url"], **options)
     if operation == "list_caption_tracks":
-        return service.list_caption_tracks(request["url"])
+        return service.list_caption_tracks(
+            request["url"],
+            include_translated=request.get("include_translated", False),
+        )
     if operation == "get_transcript_segment":
         return service.get_transcript_segment(
             request["url"],

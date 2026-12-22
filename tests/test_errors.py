@@ -613,3 +613,30 @@ def test_worker_preserves_requested_caption_language_message():
         }
     )
     assert info.message == "Worker operation failed."
+
+
+@pytest.mark.parametrize(
+    "hint",
+    [
+        'Use get_transcript(mode="full", output_format="plain_text") with the same language.',
+        'Use get_transcript(mode="full", output_format="plain_text"); check cache settings or run --doctor.',
+        "Verify the same URL, mode, and language, then restart with cursor=null; if it fails again, use plain text.",
+        "The snapshot was evicted or replaced; retry from the first page or use plain text.",
+    ],
+)
+def test_worker_preserves_cache_recovery_hints(hint):
+    from yt_transcript.errors import decode_worker_error
+
+    info = decode_worker_error(
+        {
+            "code": "CACHE_UNAVAILABLE",
+            "message": "Transcript paging requires available snapshot storage.",
+            "hint": hint,
+            "phase": "mcp_worker",
+            "retryable": False,
+            "chunk_index": None,
+            "chunk_total": None,
+            "summary_diagnostic": None,
+        }
+    )
+    assert info.hint == hint

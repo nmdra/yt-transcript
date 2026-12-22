@@ -196,7 +196,7 @@ def test_all_five_public_schemas_and_retrieval_are_model_free(
             } == {
                 "get_transcript": {"url", "mode", "output_format", "language"},
                 "get_video_info": {"url", "language"},
-                "list_caption_tracks": {"url"},
+                "list_caption_tracks": {"url", "include_translated"},
                 "get_transcript_segment": {
                     "url",
                     "start_seconds",

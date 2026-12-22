@@ -135,3 +135,37 @@ def test_cache_hit_is_marked_without_entering_metadata(monkeypatch, tmp_path):
     assert not first.cache_hit
     assert second.cache_hit is True
     assert "cache_hit" not in second.mapping()
+
+
+@pytest.mark.parametrize(
+    "cached,requested,expected",
+    [
+        ("en", "en", True),
+        ("EN", "en", True),
+        ("en-US", "en", True),
+        ("en-orig", "en", True),
+        ("en-orig", "en-US", True),
+        ("en", "en-US", True),
+        ("zh", "zh-Hant", True),
+        ("pt", "pt-BR", True),
+        ("pt-PT", "pt-PT", True),
+        ("zh-Hans", "zh-Hant", False),
+        ("pt-PT", "pt-BR", False),
+        ("fr", "en", False),
+    ],
+)
+def test_caption_language_compatibility(cached, requested, expected):
+    from yt_transcript.language_tags import language_compatible
+
+    assert language_compatible(cached, requested) is expected
+
+
+def test_cache_write_failure_is_not_in_metadata_or_document(monkeypatch):
+    metadata = VideoMetadata(
+        "https://www.youtube.com/watch?v=abcdefghijk", "abcdefghijk"
+    )
+    cleaned = service.CleanedTranscript(
+        "hello", metadata, "en", False, cache_write_failure="storage"
+    )
+    assert "cache_write_failure" not in cleaned.mapping()
+    assert "cache_write_failure" not in cleaned.document()

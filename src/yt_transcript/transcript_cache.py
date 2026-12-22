@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 from .chapters import Chapter, build_chapter_sections, milliseconds, normalize_chapters
 from .cleaner import Cue
@@ -36,9 +36,17 @@ from .sponsorblock import (
 if TYPE_CHECKING:
     from .service import CleanedTranscript, TranscriptMode
 
-VERSION = 2
+VERSION = 3
 PAYLOAD_LIMIT = 5 * 1024 * 1024
 _HEX = re.compile(r"[0-9a-f]{64}\Z")
+RetainFailure = Literal["disabled", "unusable_snapshot", "storage"]
+
+
+class RetainOutcome(NamedTuple):
+    snapshot_id: str | None
+    failure: RetainFailure | None
+
+
 _FAULTS = (
     OSError,
     sqlite3.Error,
@@ -457,22 +465,19 @@ class TranscriptCache:
         except _FAULTS:
             return None
 
-    def put(self, key: str, cleaned: CleanedTranscript) -> str | None:
+    def retain(self, key: str, cleaned: CleanedTranscript) -> RetainOutcome:
         if not self.enabled or not isinstance(key, str) or not _HEX.fullmatch(key):
-            return None
+            return RetainOutcome(None, "disabled")
+        if cleaned.projection and cleaned.projection.lookup.status == "lookup_failed":
+            return RetainOutcome(None, "unusable_snapshot")
         try:
-            if (
-                cleaned.projection
-                and cleaned.projection.lookup.status == "lookup_failed"
-            ):
-                return None
             payload = _payload(cleaned)
             restored = _restore(payload)
-            if (
-                restored.projection
-                and restored.projection.lookup.status == "lookup_failed"
-            ):
-                return None
+        except _FAULTS:
+            return RetainOutcome(None, "unusable_snapshot")
+        if restored.projection and restored.projection.lookup.status == "lookup_failed":
+            return RetainOutcome(None, "unusable_snapshot")
+        try:
             digest = hashlib.sha256(payload).hexdigest()
             now = self._now()
             with self._connection() as connection, connection:
@@ -485,9 +490,14 @@ class TranscriptCache:
                 retained = connection.execute(
                     "SELECT snapshot_id FROM snapshots WHERE cache_key = ?", (key,)
                 ).fetchone()
-                return digest if retained and retained[0] == digest else None
+                if retained and retained[0] == digest:
+                    return RetainOutcome(digest, None)
+                return RetainOutcome(None, "unusable_snapshot")
         except _FAULTS:
-            return None
+            return RetainOutcome(None, "storage")
+
+    def put(self, key: str, cleaned: CleanedTranscript) -> str | None:
+        return self.retain(key, cleaned).snapshot_id
 
     def cleanup(self) -> None:
         if not self.enabled:

@@ -13,6 +13,7 @@ from .errors import AppError, ErrorInfo
 MODERN_PROTOCOL = "2026-07-28"
 TRACK_KEY = "caption_track"
 CONFIRM_KEY = "confirm"
+MAX_TRACK_OPTIONS = 8
 
 
 def _modern(ctx: Context) -> bool:
@@ -66,11 +67,18 @@ def _answer(ctx: Context, key: str, field: str) -> str | None:
 
 
 def _track_required(languages: list[str]) -> AppError:
-    hint = (
-        f"Retry with language='{languages[0]}' or one of: {', '.join(languages)}."
-        if languages
-        else "The video reported no caption tracks. Try another video."
-    )
+    shown = languages[:MAX_TRACK_OPTIONS]
+    if not shown:
+        hint = "The video reported no caption tracks. Try another video."
+    elif len(languages) > MAX_TRACK_OPTIONS:
+        hint = (
+            f"Retry with language='{shown[0]}' or one of: {', '.join(shown)}; "
+            "call list_caption_tracks for more choices."
+        )
+    elif len(shown) == 1:
+        hint = f"Retry with language='{shown[0]}'."
+    else:
+        hint = f"Retry with language='{shown[0]}' or one of: {', '.join(shown)}."
     return AppError(
         ErrorInfo(
             "CAPTION_TRACK_REQUIRED",
@@ -87,6 +95,8 @@ async def choose_track(ctx: Context, languages: list[str]) -> str | InputRequire
         raise _track_required(languages)
     if len(languages) == 1:
         return languages[0]
+    if len(languages) > MAX_TRACK_OPTIONS:
+        raise _track_required(languages)
     if not _supports_elicitation(ctx):
         raise _track_required(languages)
 

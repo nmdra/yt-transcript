@@ -657,6 +657,10 @@ def decode_worker_error(payload: object) -> ErrorInfo:
         "Install compatible Deno/EJS components and run --doctor.",
         "Use the deterministic CLI for larger transcripts.",
         "Use plain_text output on this platform.",
+        'Use get_transcript(mode="full", output_format="plain_text") with the same language.',
+        'Use get_transcript(mode="full", output_format="plain_text"); check cache settings or run --doctor.',
+        "Verify the same URL, mode, and language, then restart with cursor=null; if it fails again, use plain text.",
+        "The snapshot was evicted or replaced; retry from the first page or use plain text.",
     }
     hint = (
         payload["hint"]
