@@ -1,38 +1,43 @@
 # yt-transcript
 
-<img width="2172" height="724" alt="yt-transcript Workflow Overview" src="https://github.com/user-attachments/assets/c556b444-b47f-4afa-88c4-0aca64639cae" />
+Get YouTube transcripts in the caption language you choose, from the CLI or an AI agent over MCP. Save raw captions, edit them into clean Markdown, or summarize the whole video.
 
-Get YouTube transcripts in a caption language that you select. Use the CLI or an AI agent that uses MCP.
-Save raw captions, create edited Markdown, or create a whole-video summary.
-The tool uses only captions. It does not download audio or video. It does not require FFmpeg.
+The tool reads captions only. It does not download audio or video and does not need FFmpeg. Raw captions, MCP plain text, and `--preview` never call a model; only Markdown output does.
+
+## Start here
+
+| Goal | Start with |
+| --- | --- |
+| Get raw captions without a model | [CLI quickstart](#get-captions-without-a-model) |
+| Edit Markdown or summarize a video | [Set up a provider](#create-markdown-or-a-summary), then run the CLI |
+| Use transcripts from an AI agent | [MCP quickstart](#mcp-quickstart) |
+
+<img width="2172" height="724" alt="yt-transcript Workflow Overview" src="https://github.com/user-attachments/assets/c556b444-b47f-4afa-88c4-0aca64639cae" />
 
 ## Features
 
-- **Model-free transcripts:** raw CLI output and MCP plain text make no model calls
-- **Optional Markdown editing:** standard transcripts, focused cleanup, or whole-video summaries
-- **Chapter and timestamp context:** supplied chapters or timestamp blocks with original video times
-- **SponsorBlock filtering:** enabled by default for MCP, opt-in for CLI, with full-caption fallback
-- **Agent retrieval:** video metadata, caption track listing, time-range excerpts, transcript search, and stable pagination
-- **Skills over MCP:** four transcript playbooks for summaries, chapters, lecture notes, and Obsidian notes
-- **Background work:** task-capable transcripts and bounded multi-video batches with per-video results
-- **Language selection:** `--language` or `[captions].language`; native tracks rank first, languages are normalized for metadata, and the tool reports every translation it uses. MCP `list_caption_tracks` returns curated native tracks by default, `include_translated=true` opts into translations, and MCP `auto` asks the client to choose from bounded curated tracks
-- **Machine-readable output:** `--json` for doctor, preview, transcript, and error output
-- **Local source cache:** the CLI and MCP share private caption snapshots; snapshots expire after 24 hours by default
-- **Provider choice:** Pi by default, or direct OpenRouter and DeepSeek APIs
-- **Cost and output controls:** preview planned calls, set a call cap, and publish files only after processing succeeds
+- **Caption languages:** strict BCP-47 output, native tracks ranked first, and explicit translation requests reported. MCP `list_caption_tracks` returns curated native tracks by default; `include_translated=true` adds translations. MCP `language = "auto"` asks the client to choose.
+- **Model-free retrieval:** raw CLI output, MCP plain text, and the retrieval tools make no model calls.
+- **Optional Markdown:** standard cleanup, focused editing, or whole-video summaries with preview, call caps, and publish-after-success file handling.
+- **Context:** supplied chapters or timestamp blocks, video metadata, and time-range excerpts, search, and pagination.
+- **SponsorBlock filtering:** on by default for MCP, opt-in for CLI, with full-caption fallback.
+- **Agent tools:** transcript retrieval, metadata, curated track listing, segments, search, paging, and multi-video batches.
+- **Skills over MCP:** four packaged playbooks for summaries, chapters, lecture notes, and Obsidian notes.
+- **Local cache:** private caption snapshots shared by CLI and MCP, 24-hour default expiry, and recovery hints when storage fails.
+- **Providers:** Pi by default, or direct OpenRouter and DeepSeek APIs.
+- **Machine-readable output:** `--json` for doctor, preview, transcript, and errors.
 
 ## Install
 
-Requirements: [uv](https://docs.astral.sh/uv/getting-started/installation/), Python **3.14.7 or newer**, and [Deno](https://docs.deno.com/runtime/getting_started/installation/) **2.3.0+**.
-[yt-dlp](https://github.com/yt-dlp/yt-dlp) retrieves captions and video metadata and is installed automatically as a dependency.
-The minimum supported version is **2026.12.12**, also pinned in the v1.4.2 release lockfile.
+Requirements: [uv](https://docs.astral.sh/uv/getting-started/installation/), Python **3.14.7 or newer**, and [Deno](https://docs.deno.com/runtime/getting_started/installation/) **2.3.0+** on `PATH` for yt-dlp caption extraction.
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) is installed automatically as a dependency. The minimum supported version is **2026.12.12**, also pinned in the v1.5.0 release lockfile.
 Markdown also requires a configured model backend. Raw output and MCP plain text do not require one.
 
-Install the pinned **v1.4.2** release with MCP support:
+Install the pinned **v1.5.0** release with MCP support:
 
 ```sh
 uv tool install --python 3.14.7 \
-  'yt-transcript[mcp] @ git+https://github.com/nmdra/yt-transcript.git@v1.4.2'
+  'yt-transcript[mcp] @ git+https://github.com/nmdra/yt-transcript.git@v1.5.0'
 
 yt-transcript --version
 yt-transcript --doctor
@@ -67,7 +72,12 @@ yt-transcript URL --no-config --raw
 
 # Save unchanged caption VTT
 yt-transcript URL --no-config --raw-vtt -o captions.vtt
+
+# Select a caption language for one run
+yt-transcript URL --no-config --raw --language en
 ```
+
+`--language` overrides `[captions].language` for one run. The CLI rejects `auto`; use the MCP server to choose a track interactively.
 
 ### Create Markdown or a summary
 
@@ -94,6 +104,7 @@ If a plan exceeds the limit, it fails before any model calls. The tool does not 
 
 Raw and Markdown files written with `-o` include YAML metadata. Stdout contains only the body.
 The tool does not automatically retry model calls, switch providers, or publish partial output.
+Run `yt-transcript --doctor` to check runtime, configuration, provider, and cache readiness before spending model calls.
 See the [CLI reference](docs/cli.md) for configuration, spelling-correction limits, preview details, and file safety.
 
 ## MCP quickstart
@@ -110,6 +121,15 @@ get_transcript(url="URL", mode="full")     # skip SponsorBlock
 
 Plain text preserves chapters or timestamp context. Request `output_format="markdown"` only if you want model editing through the server-selected backend.
 
+Every retrieval tool accepts an optional `language` tag:
+
+```text
+list_caption_tracks(url="URL")                          # curated native tracks
+list_caption_tracks(url="URL", include_translated=true) # include translations
+```
+
+Set `language = "auto"` in `[captions].language` to have the server ask the client to choose from curated native tracks. The CLI rejects `auto`.
+
 | Tool | Use |
 | --- | --- |
 | `get_transcript` | Get the complete transcript as plain text or explicit Markdown |
@@ -119,9 +139,18 @@ Plain text preserves chapters or timestamp context. Request `output_format="mark
 | `search_transcript` | Find words or phrases with timestamp links |
 | `get_transcript_page` | Read a stored transcript in pages |
 
-The four retrieval helpers never call a model.
+The retrieval tools never call a model.
 They share the local source-caption cache with `get_transcript`. Markdown still makes model calls on each explicit request.
 See [tool contracts and cache settings](docs/mcp.md#retrieval-tools).
+
+To use the four packaged skills, enable the Skills extension in your MCP client and see [Skills over MCP](docs/mcp.md#skills).
+
+## Common problems
+
+- Run `yt-transcript --doctor` to check runtime, configuration, provider, and cache health without fetching captions or calling a model.
+- `CACHE_UNAVAILABLE` from paging means the snapshot could not be stored. Call `get_transcript(mode="full", output_format="plain_text")` with the same language.
+- `CAPTION_TRACK_REQUIRED` means `auto` could not resolve a track. Call `list_caption_tracks` and retry with a concrete language.
+- See [Troubleshooting](docs/troubleshooting.md) for error codes and recovery steps.
 
 ## Documentation
 
@@ -140,6 +169,3 @@ See [tool contracts and cache settings](docs/mcp.md#retrieval-tools).
 
 The code has an [MIT](LICENSE) license.
 SponsorBlock data has a [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) license unless separate permission is granted.
-
-GitHub releases use the tag-triggered public release workflow.
-PyPI publication requires separate approval.

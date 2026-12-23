@@ -7,10 +7,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-23
+
 ### Added
 
 - Add `include_translated` to `list_caption_tracks` so callers can opt into translated tracks while the default listing stays curated and native-first
 - Add a temporary owner-only SQLite snapshot roundtrip check to `--doctor` for enabled caches, with safe statuses and cleanup
+- Add validation of an existing configured cache file for type, private permissions, and SQLite health
 
 ### Changed
 
@@ -22,6 +25,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 ### Fixed
 
 - Fix caption selection, metadata, and cache matching for malformed raw track keys and strict region/script fallback requests such as `en-US` to `en-orig`, `zh-Hant` to `zh`, and `pt-BR` to `pt`
+- Fix manual caption translations whose yt-dlp keys include an appended source key, such as `af-en-7jQRn4PZiBI`, so they normalize to the target language
 - Report cache retention failures as a safe `CACHE_UNAVAILABLE` hint with plain-text fallback for paging while keeping ordinary transcript retrieval fail-open
 - Add static recovery hints for `CACHE_CURSOR_INVALID`, `CACHE_CURSOR_EXPIRED`, and `CACHE_UNAVAILABLE` and preserve them through worker errors
 - Clarify tool descriptions and docs for cold `get_video_info` caption fetches, curated track listing, cache dependency, and doctor cache checks
