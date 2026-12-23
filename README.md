@@ -4,15 +4,15 @@ Get YouTube transcripts in the caption language you choose, from the CLI or an A
 
 The tool reads captions only. It does not download audio or video and does not need FFmpeg. Raw captions, MCP plain text, and `--preview` never call a model; only Markdown output does.
 
-## Start here
+<img width="2172" height="724" alt="yt-transcript Workflow Overview" src="https://github.com/user-attachments/assets/c556b444-b47f-4afa-88c4-0aca64639cae" />
+
+### Start here
 
 | Goal | Start with |
 | --- | --- |
 | Get raw captions without a model | [CLI quickstart](#get-captions-without-a-model) |
 | Edit Markdown or summarize a video | [Set up a provider](#create-markdown-or-a-summary), then run the CLI |
 | Use transcripts from an AI agent | [MCP quickstart](#mcp-quickstart) |
-
-<img width="2172" height="724" alt="yt-transcript Workflow Overview" src="https://github.com/user-attachments/assets/c556b444-b47f-4afa-88c4-0aca64639cae" />
 
 ## Features
 
